@@ -44,6 +44,7 @@ public class ModConfiguration
 
         Config = config;
         ColorGradeConfig.Bind(config);
+        VrUi.SpecialBehavior.PitchLadderConfig.Bind(config);
         TargetDesignatorOvershoot = config.Bind(
             "General",
             "Target Designator Overshoot",

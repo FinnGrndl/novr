@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -21,7 +22,10 @@ public class PitchCompassBehavior : MonoBehaviour
     private Material _depthTestedMaterial;
     private float _fullTextureDisplayHeight;
     private bool _hasBuiltSlices;
-    
+    private float _lineThickness = 1f;
+    private float _ladderWidth = 1f;
+    private readonly List<Transform> _slices = new();
+
     
     private FlightHud _flightHud;
     private Transform _cockpitTransform;
@@ -55,6 +59,50 @@ public class PitchCompassBehavior : MonoBehaviour
         _sliceRoot.transform.rotation = Quaternion.LookRotation(targetForward, targetUp);
         
         _sourcePitchCompass.enabled = false;
+
+        UpdateSliceVisibility();
+    }
+
+    /// <summary>
+    /// Ported from the FinnGrndl fork: shows the pitch bands only in a window centred on dead
+    /// ahead (the aircraft nose, not the view direction), at least Pitch Ladder Range degrees
+    /// each way. Tilting the head up or down widens the window in that direction; looking
+    /// sideways never shifts it. Without this every band up to the zenith was drawn, so the
+    /// ladder ran straight up through the sky.
+    /// </summary>
+    private void UpdateSliceVisibility()
+    {
+        var referenceTransform = APIBus.CockpitHudReference?.transform;
+        if (referenceTransform == null || _cockpitTransform == null)
+        {
+            return;
+        }
+
+        var deadAheadPitch = VerticalPitch(_cockpitTransform.forward);
+        var minRange = Mathf.Clamp(PitchLadderConfig.Range.Value, 5f, 90f);
+        var headTilt = VerticalPitch(referenceTransform.forward) - deadAheadPitch;
+        var upRange = Mathf.Clamp(Mathf.Max(minRange, headTilt), 0f, 90f);
+        var downRange = Mathf.Clamp(Mathf.Max(minRange, -headTilt), 0f, 90f);
+
+        foreach (var slice in _slices)
+        {
+            if (slice == null)
+            {
+                continue;
+            }
+
+            var slicePitch = VerticalPitch(slice.forward) - deadAheadPitch;
+            var visible = slicePitch >= -downRange && slicePitch <= upRange;
+            if (slice.gameObject.activeSelf != visible)
+            {
+                slice.gameObject.SetActive(visible);
+            }
+        }
+    }
+
+    private static float VerticalPitch(Vector3 direction)
+    {
+        return Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
     }
 
 
@@ -92,6 +140,9 @@ public class PitchCompassBehavior : MonoBehaviour
             return;
         }
 
+        _lineThickness = Mathf.Clamp(PitchLadderConfig.LineThickness.Value, 0.5f, 3f);
+        _ladderWidth = Mathf.Clamp(PitchLadderConfig.Width.Value, 0.15f, 1f);
+
         var sourceRectTransform = _sourcePitchCompass.rectTransform;
         _fullTextureDisplayHeight = sourceRectTransform.rect.height / _sourcePitchCompass.uvRect.height;
         _sliceRoot = CreateSliceRoot(sourceRectTransform);
@@ -115,8 +166,13 @@ public class PitchCompassBehavior : MonoBehaviour
             slice.transform.SetParent(_sliceRoot, true);
             opposite.transform.SetParent(_sliceRoot, true);
 
-            slice.transform.localScale = new Vector3(0.8f, 0.8f, 0.8f);
-            opposite.transform.localScale = new Vector3(0.8f, 0.8f, 0.8f);
+            // Thicker lines by scaling the band content vertically; the pitch spacing comes
+            // from the slice rotation, so the ladder angles stay exact.
+            slice.transform.localScale = new Vector3(0.8f, 0.8f * _lineThickness, 0.8f);
+            opposite.transform.localScale = new Vector3(0.8f, 0.8f * _lineThickness, 0.8f);
+
+            _slices.Add(slice.transform);
+            _slices.Add(opposite.transform);
         }
         
         // The slices live on their own layer so only the depth-testing ClippedHudCamera
@@ -190,14 +246,17 @@ public class PitchCompassBehavior : MonoBehaviour
         sliceTransform.anchorMax = new Vector2(0.5f, 0f);
         sliceTransform.pivot = new Vector2(0.5f, 0.5f);
         sliceTransform.anchoredPosition = new Vector2(0f, normalizedSliceBottom * _fullTextureDisplayHeight);
-        sliceTransform.sizeDelta = new Vector2(_sourcePitchCompass.rectTransform.rect.width, normalizedSliceHeight * _fullTextureDisplayHeight);
+
+        // Keep the middle _ladderWidth fraction of the texture at 1:1 scale.
+        var uvLeft = (1f - _ladderWidth) * 0.5f;
+        sliceTransform.sizeDelta = new Vector2(_sourcePitchCompass.rectTransform.rect.width * _ladderWidth, normalizedSliceHeight * _fullTextureDisplayHeight);
 
         var sliceImage = sliceObject.GetComponent<RawImage>();
         sliceImage.texture = sourceTexture;
         sliceImage.color = _sourcePitchCompass.color;
         sliceImage.material = GetDepthTestedMaterial();
         sliceImage.raycastTarget = false;
-        sliceImage.uvRect = new Rect(0f, normalizedSliceBottom, 1f, normalizedSliceHeight);
+        sliceImage.uvRect = new Rect(uvLeft, normalizedSliceBottom, _ladderWidth, normalizedSliceHeight);
         return sliceObject;
  
     } 
@@ -235,8 +294,9 @@ public class PitchCompassBehavior : MonoBehaviour
         var halfObject = new GameObject($"PitchCompassSlice_Wrapped_{nameSuffix}", typeof(RectTransform), typeof(RawImage));
         var halfTransform = halfObject.GetComponent<RectTransform>();
         halfTransform.SetParent(parent, false);
-        halfTransform.anchorMin = new Vector2(0f, 0f);
-        halfTransform.anchorMax = new Vector2(1f, 0f);
+        var uvLeft = (1f - _ladderWidth) * 0.5f;
+        halfTransform.anchorMin = new Vector2(uvLeft, 0f);
+        halfTransform.anchorMax = new Vector2(1f - uvLeft, 0f);
         halfTransform.pivot = new Vector2(0.5f, 0f);
         halfTransform.anchoredPosition = new Vector2(0f, normalizedLocalBottom * _fullTextureDisplayHeight);
         halfTransform.sizeDelta = new Vector2(0f, normalizedHalfHeight * _fullTextureDisplayHeight);
@@ -246,7 +306,7 @@ public class PitchCompassBehavior : MonoBehaviour
         halfImage.color = _sourcePitchCompass.color;
         halfImage.material = GetDepthTestedMaterial();
         halfImage.raycastTarget = false;
-        halfImage.uvRect = new Rect(0f, normalizedUvBottom, 1f, normalizedHalfHeight);
+        halfImage.uvRect = new Rect(uvLeft, normalizedUvBottom, _ladderWidth, normalizedHalfHeight);
     }
 
     // Sprites/Default declares no ZTest state, so it depth-tests with the LEqual default,
