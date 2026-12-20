@@ -322,7 +322,7 @@ public class AutoStartMission : MonoBehaviour
     /// as acceleration.
     ///
     /// <para>This is what was killing the pilot. <c>Pilot</c>'s fixed-step job
-    /// computes <c>accel = (rb.velocity - velocityPrev) / (fixedDeltaTime *
+    /// computes <c>accel = (rb.linearVelocity - velocityPrev) / (fixedDeltaTime *
     /// 9.81)</c> and calls <c>TakeGForceDamage</c> above 20 g. A teleport sets
     /// velocity discontinuously, which is by definition infinite acceleration:
     /// going from parked to 93 m/s in one 0.02 s step reads as roughly 470 g,
@@ -568,12 +568,12 @@ public class AutoStartMission : MonoBehaviour
                 // fight. Position and rotation are ours outright, and the
                 // velocity is still written because the game reads it: the
                 // glideslope's own length comes from
-                // Dot(rb.velocity, toTouchdown), and a zero there divides by
+                // Dot(rb.linearVelocity, toTouchdown), and a zero there divides by
                 // zero and hides the line.
                 aircraft.rb.isKinematic = ModConfiguration.Instance.AutoApproachKinematic.Value;
                 aircraft.rb.position = position;
                 aircraft.rb.rotation = rotation;
-                aircraft.rb.velocity = Vector3.zero;
+                aircraft.rb.linearVelocity = Vector3.zero;
                 aircraft.rb.angularVelocity = Vector3.zero;
             }
 
@@ -742,7 +742,7 @@ public class AutoStartMission : MonoBehaviour
             var velocity = Vector3.MoveTowards(_holdVelocity, target, maxDelta);
             _holdVelocity = velocity;
 
-            aircraft.rb.velocity = velocity;
+            aircraft.rb.linearVelocity = velocity;
             aircraft.rb.angularVelocity = Vector3.zero;
             ForgetAcceleration(aircraft, velocity);
         }
@@ -800,7 +800,7 @@ public class AutoStartMission : MonoBehaviour
             body.isKinematic = kinematic;
             body.position = partPosition;
             body.rotation = partRotation;
-            body.velocity = velocity;
+            body.linearVelocity = velocity;
             body.angularVelocity = Vector3.zero;
 
             // The transform as well as the body: the cockpit's transform is
@@ -857,7 +857,7 @@ public class AutoStartMission : MonoBehaviour
                   "the frames are of a crash and not of an approach";
 
             return $"{health} ignition={aircraft.Ignition} thrust={thrust:0} " +
-                   $"speed={(aircraft.rb != null ? aircraft.rb.velocity.magnitude : 0f):0} m/s " +
+                   $"speed={(aircraft.rb != null ? aircraft.rb.linearVelocity.magnitude : 0f):0} m/s " +
                    $"radarAlt={aircraft.radarAlt:0} m {DescribePilot(aircraft)} {DescribeView()}";
         }
         catch (Exception e)

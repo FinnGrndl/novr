@@ -496,7 +496,7 @@ public static class VrDebugDump
 
                             var data = request.GetData<byte>();
                             var texture = new Texture2D(rt.width, rt.height, TextureFormat.RGBA32, false);
-                            texture.LoadRawTextureData(data);
+                            texture.LoadRawTextureData<byte>(data); // explicit: Unity 6 adds span overloads net48 cannot bind
                             texture.Apply();
 
                             var file = $"eye_{label}.png";

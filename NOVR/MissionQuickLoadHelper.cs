@@ -4,7 +4,9 @@ using UnityEngine;
 
 namespace NOVR;
 
-// Nuclear Option 0.34 removed MissionSaveLoad.QuickLoadMany; rebuild it on top of QuickLoadOne.
+// Nuclear Option removed MissionSaveLoad.QuickLoadMany; rebuild it on top of QuickLoadOne.
+// QuickLoadMany also added the automatic tags (SinglePlayer, Multiplayer, ...); QuickLoadOne does
+// not, so without MissionTag.AddAutoTags every tag filter in the mod comes up empty (0.35).
 public static class MissionQuickLoadHelper
 {
     public static List<(MissionKey key, MissionQuickLoad mission)> QuickLoadMany(IEnumerable<MissionKey> keys)
@@ -14,6 +16,7 @@ public static class MissionQuickLoadHelper
         {
             if (MissionSaveLoad.QuickLoadOne(key, out var mission, out var error))
             {
+                MissionTag.AddAutoTags(mission);
                 result.Add((key, mission));
             }
             else

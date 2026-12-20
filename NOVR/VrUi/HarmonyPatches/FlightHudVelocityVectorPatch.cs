@@ -10,7 +10,6 @@ internal static class FlightHudVelocityVectorPatch
     private const float HudDistance = 1000.0f;
     private const float VelocityVectorProjectionDistance = 1000.0f;
     private static readonly FieldInfo CockpitTransformField = AccessTools.Field(typeof(global::FlightHud), "cockpitTransform");
-    private static readonly FieldInfo CockpitRbField = AccessTools.Field(typeof(global::FlightHud), "cockpitRB");
 
     [HarmonyPatch(typeof(global::FlightHud), "Update")]
     private static class UpdatePatch
@@ -28,11 +27,17 @@ internal static class FlightHudVelocityVectorPatch
                 return;
 
             var cockpitTransform = (Transform)CockpitTransformField.GetValue(__instance);
-            var cockpitRb = (Rigidbody)CockpitRbField.GetValue(__instance);
+            // 0.35 removed FlightHud.cockpitRB; the game now reads aircraft.cockpit.rb directly.
+            // Explicit Unity null checks: ?. would skip UnityEngine.Object's destroyed-object check.
+            var aircraft = __instance.CurrentAircraft;
+            if (aircraft == null || aircraft.cockpit == null)
+                return;
+
+            var cockpitRb = aircraft.cockpit.rb;
             if (cockpitTransform == null || cockpitRb == null)
                 return;
 
-            var velocity = cockpitRb.velocity;
+            var velocity = cockpitRb.linearVelocity;
             velocityVector.gameObject.SetActive(velocity.magnitude > 10.0f);
             if (!velocityVector.gameObject.activeSelf)
                 return;

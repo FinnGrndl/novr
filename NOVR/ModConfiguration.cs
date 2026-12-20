@@ -48,6 +48,7 @@ public class ModConfiguration
     public readonly ConfigEntry<string> AutoSpawnAircraft;
     public readonly ConfigEntry<bool> AutoApproachKinematic;
     public readonly ConfigEntry<bool> HarnessMute;
+    public readonly ConfigEntry<bool> SinglePassHud;
     public readonly ConfigEntry<float> ZoomSpeed;
     public readonly ConfigEntry<float> MaximumZoom;
     public readonly ConfigEntry<bool> InstantZoomOut;
@@ -315,6 +316,15 @@ public class ModConfiguration
             "Harness Mute",
             false,
             "Silence the game for the duration of a harness run (AudioListener.volume forced to 0 every frame, so nothing the game does can unmute it). The harness turns this on for its own launches and the config guard forces it back off afterwards; a normal play session never hears the difference.");
+        SinglePassHud = config.Bind(
+            "Performance",
+            "Draw HUD Without Extra Cameras",
+            true,
+            "Draw the VR HUD, menu panels and cursor in one URP Render Graph pass at the end of the game's camera " +
+            "stack instead of through an extra overlay camera. Required on Nuclear Option 0.35 / Unity 6: " +
+            "the overlay camera still renders there, but nothing it draws reaches the headset, so turning " +
+            "this off hides the HUD and every VR menu.");
+
         ZoomSpeed = config.Bind(
             "VR Zoom",
             "Zoom Speed",

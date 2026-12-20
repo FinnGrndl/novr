@@ -153,7 +153,7 @@ internal static class AirbaseOverlayViewPositionPatch
         var touchdownPosition = touchdownPoint.ToLocalPosition();
         var distanceToTouchdown = FastMath.Distance(aircraft.GlobalPosition(), touchdownPoint);
         var runwayVelocity = runwayUsage.Value.Runway.GetVelocity();
-        var closingSpeed = Vector3.Dot(aircraft.rb.velocity - runwayVelocity, (touchdownPosition - aircraft.transform.position).normalized);
+        var closingSpeed = Vector3.Dot(aircraft.rb.linearVelocity - runwayVelocity, (touchdownPosition - aircraft.transform.position).normalized);
         var timeToTouchdown = distanceToTouchdown / closingSpeed;
         var aimPointWorldPosition = runwayUsage.Value.GetGlideslopeAimpoint(
             aircraft,

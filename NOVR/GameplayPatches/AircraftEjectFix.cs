@@ -1,7 +1,6 @@
 using System;
 using System.Collections;
 using HarmonyLib;
-using NaturalPoint.TrackIR;
 using NOVR.VrUi.HarmonyPatches;
 using UnityEngine;
 
@@ -17,7 +16,7 @@ internal static class AircraftEjectFix
         {
             if (!UnitRegistry.TryGetUnit<Aircraft>(__instance.parentUnit, out var unit)) return;
             if (unit != SceneSingleton<CameraStateManager>.i.followingUnit ||
-                __instance.pilotNumber != (byte)0) return;
+                !__instance.pilotNumber.IsPrimary) return; // 0.35: PilotIndex struct, 1-based
             __instance.StartCoroutine(ApplyCameraPivot(__instance));
         }
 

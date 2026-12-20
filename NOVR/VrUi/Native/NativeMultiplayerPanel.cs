@@ -988,8 +988,10 @@ public class NativeMultiplayerPanel : MonoBehaviour
         var mapLoaders = Resources.FindObjectsOfTypeAll<MapLoader>();
         for (var index = 0; index < mapLoaders.Length; index++)
         {
-            if (mapLoaders[index] != null && mapLoaders[index].TryGetMapName(mapKey, out mapName))
+            // 0.35 removed MapLoader.TryGetMapName; TryResolveKey returns the map details instead.
+            if (mapLoaders[index] != null && mapLoaders[index].TryResolveKey(mapKey, out var details) && details != null)
             {
+                mapName = details.MapName;
                 return true;
             }
         }

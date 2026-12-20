@@ -15,6 +15,8 @@
         <TargetFramework>net48</TargetFramework>
         <RootNamespace>UnityEngine.XR.OpenXR</RootNamespace>
         <AssemblyName>Unity.XR.OpenXR</AssemblyName>
+        <!-- Nuclear Option 0.35 runs on Unity 6: compile the OpenXR package's Unity 6 code paths. -->
+        <DefineConstants>$(DefineConstants);UNITY_2023_2_OR_NEWER;UNITY_6000_0_OR_NEWER;UNITY_6000_1_OR_NEWER;UNITY_6000_2_OR_NEWER;UNITY_6000_3_OR_NEWER;UNITY_RENDER_PIPELINES_UNIVERSAL</DefineConstants>
     </PropertyGroup>
 
     <ItemGroup Condition=" '$(NuclearOptionGameDirResolved)' == 'NUCLEAR_OPTION_NOT_FOUND' ">

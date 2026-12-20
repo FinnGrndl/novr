@@ -2,6 +2,42 @@
 
 Stand: 2026-11-03. Basis: `main` (v0.4.3, inkl. Nuclear-Option-0.34-Kompatibilität).
 
+## Nuclear Option 0.35 „Cold Front“ (Branch `claude/project-thread-r1gbs1`, 2026-12-20)
+
+0.35 (16.12., Patches 0.35.1/0.35.2 bis 19.12.) stellt das Spiel auf **Unity 6.3** mit URP Render Graph um
+und bringt ein neues „Physical 3D HUD“ (HUD 2.0). Der eigentliche Upstream
+[InfernoSuperNova/novr](https://github.com/InfernoSuperNova/novr) unterstützt 0.35 ab **NOVR 0.5.0** (aktuell 0.5.2);
+`nubtron/novr` hat dafür nichts Neues.
+
+**Warum kein kompletter Merge von Upstream 0.5.2:** 158 Commits, 33 Konfliktdateien. Upstream hat seit
+September Cursor und Menüs grundlegend umgebaut (eigene Pointer-Events auf World-Space-Canvases,
+`VrControllerInput`/`VrControllerLaser`), während unser Stack auf VirtualMouse + Capture-Backends
+(Menüs und HUD bleiben ScreenSpaceOverlay) aufbaut. Die beiden Ansätze schließen sich aus; ohne
+Kompilieren und Testen im Headset nicht seriös zusammenführbar. Stattdessen sind gezielt die
+0.35-/Unity-6-Fixes portiert:
+
+| Bereich | Änderung | Upstream-Quelle |
+|---|---|---|
+| HUD unsichtbar | Overlay-Kameras erreichen unter Unity 6 die Augen-Puffer nicht mehr. `HudLayerRendering` zeichnet die VR-UI-Ebene (HUD, Capture-Panels, Cursor) per Render-Graph-Pass; die UI-Kamera bleibt aus dem Kamera-Stack. Abschaltbar: `[Performance] Draw HUD Without Extra Cameras` | #61 `2eef639` |
+| Captured Menüs/HUD leer | `OverlayUiCapturePass` als `RecordRenderGraph`; Einhängen über `beginCameraRendering` statt `UniversalRenderer.Setup` (wird nicht mehr aufgerufen); `rendersOverlayUI` auch auf `UniversalCameraData` unterdrückt | eigen |
+| HUD 2.0 | In VR wird `HUDMode.LegacyCanvas` erzwungen, Physical HUD aus, `hudWeapons` 0→1 im Speicher | #59 `05fdc3f`, `21e56ae` |
+| Schwarzes Bild / magenta Flächen | XR Visibility-/Occlusion-Mesh abgeschaltet (Shader im Spiel gestrippt) | `862f1aa` |
+| Monitor-Spiegel friert ein | `XRMirrorViewPatch` blittet das linke Auge per CoreBlit | `06006bc`, `69f4c3d` |
+| Wolken | `VolumetricCloudCamera` auf die VR-Kamera kopiert | `ba23bbe` |
+| TrackIR/Tobii/OpenTrack | Kopf-Offsets des neuen HeadTrackerManager im Cockpit genullt | `ba23bbe` |
+| API | `FlightHud.cockpitRB` → `CurrentAircraft.cockpit.rb`; `Rigidbody.velocity` → `linearVelocity`; `pilotNumber` ist `PilotIndex` (`IsPrimary`); `MapLoader.TryGetMapName` → `TryResolveKey`; `QuickLoadOne` + `MissionTag.AddAutoTags` (sonst leere Missionslisten); `PlayerSettings.clickDelay`/`hmdHideDist` entfernt, `hudWeapons` int, neu `hmdBearingAngle`/`hmdDockAngle`; `ImageConversion.LoadImage` per Reflection (Span-Overload) | #59 |
+| TargetCam-Ruckler | `set_fieldOfView` nur noch an Stereo-Kameras blockiert (LOD-Explosion bei 0,25° FOV) | `f1747a0` |
+| OpenXR | Unity-6-Defines im `NOVR.XR.OpenXR`-Projekt | `1a970c6` |
+| Robustheit | Harmony-Patches werden einzeln angewendet: ein veralteter Patch fällt allein aus (Fehler im Log: „Patch … could not be applied“) statt alle nachfolgenden mitzunehmen | eigen |
+
+**Nicht portiert** (Upstream-dev-Funktionen ohne 0.35-Bezug bzw. an deren neues UI gebunden): neuer
+Controller-/Laser-Cursor, Boot-Sequenz-Patch, VirtualMFD-Off-Screen-Fix, Native-Menu-Umgebung,
+Performance-PRs #80/#81, Objective-Overlay-Patch (gibt es bei uns nicht).
+
+**Nicht getestet:** In dieser Umgebung gibt es keine Spiel-DLLs, gebaut wurde also nicht. Nach dem
+ersten `dotnet build` bzw. Spielstart bitte Build-Fehler und `BepInEx/LogOutput.log` (Zeilen mit
+`NOVR` / „could not be applied“) zurückmelden.
+
 ## Wie die Branches zusammenhängen
 
 Fast alle `codex/*`-Branches sind **ein einziger gestapelter Stack** (Upstream-PRs in

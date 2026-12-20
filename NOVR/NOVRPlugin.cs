@@ -44,8 +44,37 @@ public class NOVRPlugin : BaseUnityPlugin
 
         InputTracking.trackingAcquired += TrackingAcquired;
         _harmony = new Harmony(HarmonyId);
-        _harmony.PatchAll(Assembly.GetExecutingAssembly());
+        PatchAllResilient(_harmony);
         Core.Create();
+    }
+
+    /// <summary>
+    /// <see cref="Harmony.PatchAll()"/>, one patch class at a time. PatchAll stops at the first
+    /// class whose target is gone, and every class after it is silently left unpatched — after a
+    /// game update (Nuclear Option 0.35 renamed and removed a good number of members) that turns
+    /// one stale patch into a mod that is broken in a dozen unrelated places. Here a stale patch
+    /// only loses itself, and the log says which one.
+    /// </summary>
+    private void PatchAllResilient(Harmony harmony)
+    {
+        var failed = 0;
+        foreach (var type in AccessTools.GetTypesFromAssembly(Assembly.GetExecutingAssembly()))
+        {
+            try
+            {
+                harmony.CreateClassProcessor(type).Patch();
+            }
+            catch (Exception exception)
+            {
+                failed++;
+                Logger.LogError($"Patch {type.FullName} could not be applied and is skipped (game update?): {exception.GetBaseException().Message}");
+            }
+        }
+
+        if (failed > 0)
+        {
+            Logger.LogError($"{failed} NOVR patch class(es) failed to apply; the rest of the mod is active. Please report the errors above.");
+        }
     }
 
     /// <summary>
