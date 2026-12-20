@@ -82,6 +82,13 @@ if (NOVRPlugin.LogSource != null)
             gameObject.AddComponent<XrPerformanceController>();
         }
 
+        // Contrast/saturation/gamma correction for washed-out headset streams (ported from the
+        // FinnGrndl fork; Display / Color * settings, gamma tunable in flight with [ and ]).
+        if (gameObject.GetComponent<ColorGradeController>() == null)
+        {
+            gameObject.AddComponent<ColorGradeController>();
+        }
+
         _vrTogglerManager = new VrTogglerManager();
     }
 

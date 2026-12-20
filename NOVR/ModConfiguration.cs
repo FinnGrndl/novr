@@ -43,6 +43,7 @@ public class ModConfiguration
         Instance = this;
 
         Config = config;
+        ColorGradeConfig.Bind(config);
         TargetDesignatorOvershoot = config.Bind(
             "General",
             "Target Designator Overshoot",
