@@ -35,6 +35,9 @@ public class ModConfiguration
     public readonly ConfigEntry<float> MapClickMaxRadius;
     public readonly ConfigEntry<float> HudMinimapOpacity;
     public readonly ConfigEntry<float> RenderScale;
+    public readonly ConfigEntry<float> PitchLadderLineThickness;
+    public readonly ConfigEntry<float> PitchLadderWidth;
+    public readonly ConfigEntry<float> PitchLadderRange;
 
     private readonly Dictionary<string, (ConfigEntry<float> Forward, ConfigEntry<float> Right)> _perPlaneEntries = new();
 
@@ -206,6 +209,32 @@ public class ModConfiguration
 
             SaveCurrentOffsetFor(Core.CurrentAircraftId, CockpitHeadForwardOffset.Value, CockpitHeadRightOffset.Value);
         };
+
+        PitchLadderLineThickness = config.Bind(
+            "HUD",
+            "Pitch Ladder Line Thickness",
+            1.0f,
+            new ConfigDescription(
+                "Thickness multiplier for the VR pitch ladder (dashes, tick marks, labels). 1.0 is the game's original line width.",
+                new AcceptableValueRange<float>(0.5f, 3.0f)));
+
+        PitchLadderWidth = config.Bind(
+            "HUD",
+            "Pitch Ladder Width",
+            0.9f,
+            new ConfigDescription(
+                "Fraction of the pitch ladder's original width kept, centered on the view. Values below about 0.5 crop the lines into short bars and remove the pitch numbers; 1.0 keeps the full width.",
+                new AcceptableValueRange<float>(0.15f, 1.0f)));
+
+        PitchLadderRange = config.Bind(
+            "HUD",
+            "Pitch Ladder Range",
+            15f,
+            new ConfigDescription(
+                "Minimum half-angle in degrees of pitch lines always visible around dead ahead (the aircraft nose, not the view direction). Tilting your head up or down reveals more lines in that direction, up to 90 degrees; looking sideways adds none. 90 shows the whole ladder like upstream NOVR.",
+                new AcceptableValueRange<float>(5f, 90f)));
+
+        ColorGradeConfig.Bind(config);
 
         PreloadPerPlaneEntries();
     }
