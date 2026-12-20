@@ -57,7 +57,8 @@ internal static class HmdDeclutterPatch
             ? direction * (Vector3.Dot(hmd.position, normal) / facing)
             : hmd.position - normal * 1e6f; // HUD behind the view: nothing overlaps it
 
-        HideDistanceRef(__instance) = __state.Value.HideDistance * Mathf.Abs(hmd.lossyScale.x);
+        var declutter = Mathf.Clamp(VrUi.SpecialBehavior.PitchLadderConfig.HmdDeclutterScale.Value, 0.2f, 1.5f);
+        HideDistanceRef(__instance) = __state.Value.HideDistance * Mathf.Abs(hmd.lossyScale.x) * declutter;
     }
 
     [HarmonyFinalizer]

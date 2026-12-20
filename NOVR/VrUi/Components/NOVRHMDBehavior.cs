@@ -19,7 +19,7 @@ public class NOVRHMDBehavior : UIRenderedCanvasBehavior
     private void Update()
     {
         var uiCam = APIBus.CockpitHudReference;
-        transform.position = uiCam.transform.forward * _offset;
+        transform.position = uiCam.transform.forward * (_offset * NOVRFlightHudBehavior.HudDistanceFactor);
         transform.rotation = uiCam.transform.rotation;
 
         var hierarchyCount = transform.hierarchyCount;

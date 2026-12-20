@@ -34,9 +34,21 @@ public class NOVRFlightHudBehavior : UIRenderedCanvasBehavior
     
     private void Update()
     {
-        transform.position = new Vector3(0f, 0f, 1000f);
+        transform.position = new Vector3(0f, 0f, HudDepth);
         transform.rotation = Quaternion.identity;
+
+        // Ported from the FinnGrndl fork: scale the whole flight HUD (cockpit HUD and head-locked
+        // HMD) about the view centre, so it takes up less of the view (VR HUD Scale, 0.8).
+        transform.localScale = Vector3.one * Mathf.Clamp(PitchLadderConfig.HudScale.Value, 0.25f, 1.5f);
     }
+
+    /// <summary>
+    /// Distance of the HUD canvases from the eye. Every HUD patch (boresight, threats, markers,
+    /// objectives) places its symbols at this same 1000, so it stays fixed; apparent size is
+    /// controlled by VR HUD Scale instead.
+    /// </summary>
+    public const float HudDepth = 1000f;
+    public const float HudDistanceFactor = 1f;
     
     private void MoveHmdPanelToHud(string panelName, Transform noVrHudParent, Vector3 localPosition, Vector3 localScale)
     {
