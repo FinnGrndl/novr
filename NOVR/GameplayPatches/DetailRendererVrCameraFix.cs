@@ -68,6 +68,19 @@ internal static class DetailCullingStereoFrustumPatch
     private static readonly Vector4[] PlaneVectors = new Vector4[6];
     private static bool _loggedActive;
 
+    // Unity 6 adds a Span<Plane> overload of CalculateFrustumPlanes. Span is not in the net48
+    // reference mscorlib we compile against, so a direct call fails overload resolution (CS7069).
+    // Bind the Plane[] overload once through reflection instead; still allocation-free per frame.
+    private static readonly System.Action<Matrix4x4, Plane[]> CalculateFrustumPlanes =
+        (System.Action<Matrix4x4, Plane[]>)System.Delegate.CreateDelegate(
+            typeof(System.Action<Matrix4x4, Plane[]>),
+            typeof(GeometryUtility).GetMethod(
+                nameof(GeometryUtility.CalculateFrustumPlanes),
+                BindingFlags.Public | BindingFlags.Static,
+                null,
+                new[] { typeof(Matrix4x4), typeof(Plane[]) },
+                null)!);
+
     [HarmonyPostfix]
     private static void Postfix(Camera camera)
     {
@@ -92,7 +105,7 @@ internal static class DetailCullingStereoFrustumPatch
         var near = camera.nearClipPlane;
         var far = camera.farClipPlane;
         var projection = Matrix4x4.Frustum(left * near, right * near, bottom * near, top * near, near, far);
-        GeometryUtility.CalculateFrustumPlanes(projection * cameraView, Planes);
+        CalculateFrustumPlanes(projection * cameraView, Planes);
         for (var i = 0; i < 6; i++)
         {
             var normal = Planes[i].normal;
