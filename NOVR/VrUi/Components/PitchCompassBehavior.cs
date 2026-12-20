@@ -72,17 +72,19 @@ public class PitchCompassBehavior : MonoBehaviour
     /// </summary>
     private void UpdateSliceVisibility()
     {
-        var referenceTransform = APIBus.CockpitHudReference?.transform;
-        if (referenceTransform == null || _cockpitTransform == null)
+        if (_cockpitTransform == null)
         {
             return;
         }
 
-        var deadAheadPitch = VerticalPitch(_cockpitTransform.forward);
-        var minRange = Mathf.Clamp(PitchLadderConfig.Range.Value, 5f, 90f);
-        var headTilt = VerticalPitch(referenceTransform.forward) - deadAheadPitch;
-        var upRange = Mathf.Clamp(Mathf.Max(minRange, headTilt), 0f, 90f);
-        var downRange = Mathf.Clamp(Mathf.Max(minRange, -headTilt), 0f, 90f);
+        // Clipped to the main HUD: only bands whose centre lies within Pitch Ladder Range of
+        // the nose are drawn, whatever the head does. (The fork's head-tilt expansion is gone:
+        // measured against the world vertical, a rolled aircraft plus a sideways look opened
+        // the window and swept bands across the view.)
+        // HUD space is cockpit-aligned with the eye at the origin; the main HUD sits straight
+        // ahead at (0, 0, 1000), so that is where the nose is for the slices too.
+        var nose = Vector3.forward;
+        var range = Mathf.Clamp(PitchLadderConfig.Range.Value, 5f, 90f);
 
         foreach (var slice in _slices)
         {
@@ -91,8 +93,7 @@ public class PitchCompassBehavior : MonoBehaviour
                 continue;
             }
 
-            var slicePitch = VerticalPitch(slice.forward) - deadAheadPitch;
-            var visible = slicePitch >= -downRange && slicePitch <= upRange;
+            var visible = Vector3.Angle(slice.forward, nose) <= range;
             if (slice.gameObject.activeSelf != visible)
             {
                 slice.gameObject.SetActive(visible);

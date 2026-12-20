@@ -57,8 +57,12 @@ internal static class HmdDeclutterPatch
             ? direction * (Vector3.Dot(hmd.position, normal) / facing)
             : hmd.position - normal * 1e6f; // HUD behind the view: nothing overlaps it
 
-        var declutter = Mathf.Clamp(VrUi.SpecialBehavior.PitchLadderConfig.HmdDeclutterScale.Value, 0.2f, 1.5f);
-        HideDistanceRef(__instance) = __state.Value.HideDistance * Mathf.Abs(hmd.lossyScale.x) * declutter;
+        // The game's own radius (bearing angle * half the HMD size, in pixels) works out to
+        // roughly 90 degrees here, so the readouts only came back when looking fully sideways.
+        // Hide a readout only while it is within HMD Hide Angle of the main HUD centre, so each
+        // one appears as soon as it is clear of the HUD.
+        var angle = Mathf.Clamp(VrUi.SpecialBehavior.PitchLadderConfig.HmdHideAngle.Value, 2f, 60f);
+        HideDistanceRef(__instance) = Mathf.Abs(Vector3.Dot(hmd.position, normal)) * Mathf.Tan(angle * Mathf.Deg2Rad);
     }
 
     [HarmonyFinalizer]

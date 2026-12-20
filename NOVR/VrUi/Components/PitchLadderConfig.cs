@@ -12,7 +12,7 @@ public static class PitchLadderConfig
     public static ConfigEntry<float> Width = null!;
     public static ConfigEntry<float> Range = null!;
     public static ConfigEntry<float> HudScale = null!;
-    public static ConfigEntry<float> HmdDeclutterScale = null!;
+    public static ConfigEntry<float> HmdHideAngle = null!;
 
     public static void Bind(ConfigFile config)
     {
@@ -24,13 +24,13 @@ public static class PitchLadderConfig
                 "Angular size of the whole VR flight HUD, including the head-locked HMD and the cockpit HUD (ported from the FinnGrndl fork). Smaller brings the HUD elements closer to the view center. Values from 0.25 to 1.5 are supported.",
                 new AcceptableValueRange<float>(0.25f, 1.5f)));
 
-        HmdDeclutterScale = config.Bind(
+        HmdHideAngle = config.Bind(
             "General",
-            "HMD Declutter Scale",
-            0.6f,
+            "HMD Hide Angle",
+            18f,
             new ConfigDescription(
-                "Scales the game's HMD hide radius (Settings > HMD bearing angle) around the main HUD in VR. Smaller makes the helmet readouts take over sooner when you look away from the main HUD; 1.0 is the game's own value. Values from 0.2 to 1.5 are supported.",
-                new AcceptableValueRange<float>(0.2f, 1.5f)));
+                "In VR each helmet (HMD) readout is hidden while it is within this many degrees of the main HUD centre, and appears as soon as it is clear of it. Smaller = the HMD takes over sooner when looking away. Values from 2 to 60 are supported.",
+                new AcceptableValueRange<float>(2f, 60f)));
 
         LineThickness = config.Bind(
             "General",
