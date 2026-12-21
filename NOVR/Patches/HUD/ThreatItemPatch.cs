@@ -61,8 +61,41 @@ internal static class ThreatItemPatch
         return false;
     }
     
-    [PatchPrefix(typeof(ThreatItem), "AlignNotchIndicator")]
-    private static bool AlignNotchIndicator(ThreatItem __instance)
+    // The game's own notch box (box, seeker label, colours, orientation) is kept, as in the
+    // FinnGrndl fork; only its screen-pixel position is moved into the VR HUD space. Upstream's
+    // replacement (cleared box, 4 km long line segments) is no longer used.
+    [PatchPostfix(typeof(ThreatItem), "AlignNotchIndicator")]
+    private static void AlignNotchIndicatorPostfix(ThreatItem __instance, Vector3 evasionVector)
+    {
+        var notchIndicator = NotchIndicatorRef(__instance);
+        var aircraft = SceneSingleton<CombatHUD>.i != null ? SceneSingleton<CombatHUD>.i.aircraft : null;
+        if (notchIndicator == null || aircraft == null || aircraft.rb == null || !UnityEngine.XR.XRSettings.enabled)
+            return;
+
+        // Same direction the game computes: perpendicular to the missile's line of sight, on the
+        // side of the nose.
+        var side = Vector3.Cross(evasionVector, Vector3.Cross(evasionVector, aircraft.rb.linearVelocity));
+        if (Vector3.Dot(aircraft.transform.forward, side) < 0f)
+            side = -side;
+        if (side.sqrMagnitude <= Mathf.Epsilon)
+            return;
+
+        var gameRoll = notchIndicator.transform.eulerAngles.z;
+        var worldPoint = aircraft.transform.position + side.normalized * NotchIndicatorDistance;
+        if (!VrUi.HarmonyPatches.VrHudProjectionHelper.TryProjectToCockpitHud(worldPoint, out var hudPosition))
+        {
+            if (notchIndicator.activeSelf) notchIndicator.SetActive(false);
+            return;
+        }
+
+        if (!notchIndicator.activeSelf) notchIndicator.SetActive(true);
+        notchIndicator.transform.position = hudPosition;
+        // HUD space is cockpit-aligned, which is the frame the game's angle is meant for.
+        notchIndicator.transform.rotation =
+            Quaternion.LookRotation(hudPosition.normalized, Vector3.up) * Quaternion.Euler(0f, 0f, gameRoll);
+    }
+
+    private static bool AlignNotchIndicatorUpstream(ThreatItem __instance)
     {
         var notchIndicator = NotchIndicatorRef(__instance);
         if (notchIndicator == null || !TryGetNotchDirection(__instance, out var notchDirection))

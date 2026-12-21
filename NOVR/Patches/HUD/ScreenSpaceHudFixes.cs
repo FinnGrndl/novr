@@ -126,14 +126,29 @@ internal static class ScreenSpaceHudFixes
     [HarmonyPatch(typeof(CombatHUD), "AssessUnitPriority")]
     private static class AssessUnitPriorityPatch
     {
-        private static bool Prefix(Unit unit, Vector3 designatorPos, Vector2 screenPos, ref float __result)
+        // About 2 degrees at the HUD distance: roughly the size of a marker.
+        private const float OverlapPenalty = 35f;
+
+        private static bool Prefix(CombatHUD __instance, Unit unit, Vector3 designatorPos, Vector2 screenPos, ref float __result)
         {
             if (!XRSettings.enabled || unit == null) return true;
 
             var d = VrHudProjectionHelper.HudDistance;
             var z = Mathf.Sqrt(Mathf.Max(0f, d * d - screenPos.x * screenPos.x - screenPos.y * screenPos.y));
             var marker = new Vector3(screenPos.x, screenPos.y, z);
-            __result = 1f / (1f + (designatorPos - marker).sqrMagnitude);
+            var distance = (designatorPos - marker).magnitude;
+
+            // Among markers that overlap under the diamond, the nearer unit wins (e.g. a missile
+            // in front of the aircraft behind it): range adds up to one marker size, on a log
+            // scale from 50 m to 100 km, so it only decides between near-equal candidates.
+            var aircraft = __instance.aircraft;
+            if (aircraft != null)
+            {
+                var range = Mathf.Max(Vector3.Distance(aircraft.transform.position, unit.transform.position), 50f);
+                distance += OverlapPenalty * Mathf.Clamp01(Mathf.Log10(range / 50f) / 3.3f);
+            }
+
+            __result = 1f / (1f + distance * distance);
             return false;
         }
     }
