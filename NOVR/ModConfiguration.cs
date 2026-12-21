@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using BepInEx.Configuration;
@@ -48,7 +48,7 @@ public class ModConfiguration
         TargetDesignatorOvershoot = config.Bind(
             "General",
             "Target Designator Overshoot",
-            1.2f,
+            1.0f,
             "How much the target designator should multiply rotation to make for easier high off boresight target designation. Set to 1.0 to disable");
 
         EnableNativeMenuUi = config.Bind(

@@ -8,9 +8,12 @@ public class NOVRTargetDesignatorBehavior : UIRenderedCanvasBehavior
 
     private void Update()
     {
-        var uiCam = APIBus.CockpitHudReference;
-        
-        transform.rotation = Quaternion.SlerpUnclamped(Quaternion.identity, uiCam.transform.rotation, ModConfiguration.Instance.TargetDesignatorOvershoot.Value);
+        // The live HUD camera, not the smoothed HUD reference: the diamond is the look-to-select
+        // aim point and has to sit exactly where the eyes look, without the smoothing lag.
+        var hudCamera = APIBus.CockpitHudCamera;
+        if (hudCamera == null) return;
+
+        transform.rotation = Quaternion.SlerpUnclamped(Quaternion.identity, hudCamera.transform.rotation, ModConfiguration.Instance.TargetDesignatorOvershoot.Value);
         transform.position = transform.forward * _offset;
     }
 }
