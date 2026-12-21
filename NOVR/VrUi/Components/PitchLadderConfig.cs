@@ -27,7 +27,7 @@ public static class PitchLadderConfig
         HmdHideAngle = config.Bind(
             "General",
             "HMD Hide Angle",
-            18f,
+            15f,
             new ConfigDescription(
                 "In VR each helmet (HMD) readout is hidden while it is within this many degrees of the main HUD centre, and appears as soon as it is clear of it. Smaller = the HMD takes over sooner when looking away. Values from 2 to 60 are supported.",
                 new AcceptableValueRange<float>(2f, 60f)));

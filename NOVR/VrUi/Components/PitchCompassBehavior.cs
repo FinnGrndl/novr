@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -24,7 +24,6 @@ public class PitchCompassBehavior : MonoBehaviour
     private bool _hasBuiltSlices;
     private float _lineThickness = 1f;
     private float _ladderWidth = 1f;
-    private readonly List<Transform> _slices = new();
 
     
     private FlightHud _flightHud;
@@ -85,20 +84,104 @@ public class PitchCompassBehavior : MonoBehaviour
         // ahead at (0, 0, 1000), so that is where the nose is for the slices too.
         var nose = Vector3.forward;
         var range = Mathf.Clamp(PitchLadderConfig.Range.Value, 5f, 90f);
+        var cos = Mathf.Cos(range * Mathf.Deg2Rad);
+        var k = 1f / (cos * cos);
 
-        foreach (var slice in _slices)
+        // Each band is a straight line on its own plane. A rolled aircraft turns the bands on
+        // their side, so hiding whole bands by their centre still let them reach far out of the
+        // HUD. Every band is therefore cut to the part that lies inside a circle of Pitch Ladder
+        // Range around the main HUD: the visible width and the texture window are trimmed to it.
+        foreach (var clip in _clips)
         {
-            if (slice == null)
+            var t = clip.Rect;
+            if (t == null)
             {
                 continue;
             }
 
-            var visible = Vector3.Angle(slice.forward, nose) <= range;
-            if (slice.gameObject.activeSelf != visible)
+            if (clip.Image == null)
             {
-                slice.gameObject.SetActive(visible);
+                SetActive(t, Vector3.Angle(t.forward, nose) <= range);
+                continue;
             }
+
+            var c = _sliceRoot.TransformPoint(clip.BaseLocal);
+            var unit = t.TransformVector(Vector3.right);
+            var unitLength = unit.magnitude;
+            var az = Vector3.Dot(c, nose);
+            if (unitLength < 1e-6f || az <= 0f)
+            {
+                SetActive(t, false);
+                continue;
+            }
+
+            var r = unit / unitLength;
+            var halfWidth = clip.BaseWidth * 0.5f * unitLength;
+
+            // Points c + r*s inside the cone: |P|^2 <= k (P.N)^2, a quadratic in s.
+            var bz = Vector3.Dot(r, nose);
+            var a = 1f - k * bz * bz;
+            var b = 2f * (Vector3.Dot(c, r) - k * az * bz);
+            var cc = c.sqrMagnitude - k * az * az;
+            var disc = b * b - 4f * a * cc;
+            if (a <= 1e-6f || disc <= 0f)
+            {
+                SetActive(t, false);
+                continue;
+            }
+
+            var root = Mathf.Sqrt(disc);
+            var s1 = Mathf.Max((-b - root) / (2f * a), -halfWidth);
+            var s2 = Mathf.Min((-b + root) / (2f * a), halfWidth);
+            if (s2 - s1 < halfWidth * 0.01f)
+            {
+                SetActive(t, false);
+                continue;
+            }
+
+            SetActive(t, true);
+            t.sizeDelta = new Vector2((s2 - s1) / unitLength, t.sizeDelta.y);
+            t.position = c + r * ((s1 + s2) * 0.5f);
+            var span = 2f * halfWidth;
+            clip.Image.uvRect = new Rect(
+                clip.BaseUv.x + clip.BaseUv.width * ((s1 + halfWidth) / span),
+                clip.BaseUv.y,
+                clip.BaseUv.width * ((s2 - s1) / span),
+                clip.BaseUv.height);
         }
+    }
+
+    private static void SetActive(Component component, bool active)
+    {
+        if (component.gameObject.activeSelf != active)
+        {
+            component.gameObject.SetActive(active);
+        }
+    }
+
+    private sealed class SliceClip
+    {
+        public RectTransform Rect = null!;
+        public RawImage? Image;
+        public Vector3 BaseLocal;
+        public float BaseWidth;
+        public Rect BaseUv;
+    }
+
+    private readonly List<SliceClip> _clips = new();
+
+    private void AddClip(GameObject slice)
+    {
+        var rect = (RectTransform)slice.transform;
+        var image = slice.GetComponent<RawImage>();
+        _clips.Add(new SliceClip
+        {
+            Rect = rect,
+            Image = image,
+            BaseLocal = rect.localPosition,
+            BaseWidth = rect.sizeDelta.x,
+            BaseUv = image != null ? image.uvRect : default,
+        });
     }
 
     private static float VerticalPitch(Vector3 direction)
@@ -172,8 +255,8 @@ public class PitchCompassBehavior : MonoBehaviour
             slice.transform.localScale = new Vector3(0.8f, 0.8f * _lineThickness, 0.8f);
             opposite.transform.localScale = new Vector3(0.8f, 0.8f * _lineThickness, 0.8f);
 
-            _slices.Add(slice.transform);
-            _slices.Add(opposite.transform);
+            AddClip(slice);
+            AddClip(opposite);
         }
         
         // The slices live on their own layer so only the depth-testing ClippedHudCamera

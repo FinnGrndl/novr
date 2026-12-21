@@ -4,73 +4,86 @@ using UnityEngine;
 namespace NOVR.VrUi.HarmonyPatches;
 
 /// <summary>
-/// Makes the game's own HMD declutter work in VR (idea ported from the FinnGrndl fork).
+/// HMD declutter for VR.
 ///
-/// <c>HeadMountedDisplay.Update</c> hides each helmet readout (speed, altitude, bearing,
-/// horizon) when <c>FlightHud.GetHUDCenter().position</c> is within <c>hideDistance</c> canvas
-/// pixels of it: on a flat screen, "this readout overlaps the HUD". In VR the HUD is fixed in
-/// the cockpit and the helmet display is a separate head-locked plane, so that comparison mixes
-/// two spaces and the readouts appear or vanish at the wrong place around the HUD's edge.
+/// <c>HeadMountedDisplay.Update</c> hides each helmet readout (speed, altitude, bearing, horizon)
+/// while it is within <c>hideDistance</c> of <c>FlightHud.GetHUDCenter().position</c>. On a flat
+/// screen both are pixels of the same space. In VR the main HUD is fixed in the cockpit at +Z of
+/// the HUD space and the HMD is a head-locked plane, and the game additionally rewrites the HUD
+/// centre to flat-screen pixel coordinates every frame, so the comparison is meaningless: the
+/// readouts only came back once the head was turned 90 degrees or more.
 ///
-/// For the duration of the call the HUD centre is moved to where it actually appears on the
-/// helmet display's plane (seen from the eye at the HUD space origin), and hideDistance is
-/// converted from canvas pixels to world units of that plane. The hide logic itself runs
-/// unchanged, per readout, with the game's own setting. Both values are restored afterwards.
+/// In VR the update is replaced by the same work with an angular test: each readout is shown as
+/// soon as its direction from the eye is more than HMD Hide Angle away from the main HUD's
+/// direction, so the readouts peel off the main HUD one by one as the head turns away.
 /// </summary>
 [HarmonyPatch(typeof(HeadMountedDisplay), "Update")]
 internal static class HmdDeclutterPatch
 {
-    private static readonly AccessTools.FieldRef<HeadMountedDisplay, float> HideDistanceRef =
-        AccessTools.FieldRefAccess<HeadMountedDisplay, float>("hideDistance");
+    private static readonly AccessTools.FieldRef<HeadMountedDisplay, HUDApp> HorizonRef =
+        AccessTools.FieldRefAccess<HeadMountedDisplay, HUDApp>("horizon");
+    private static readonly AccessTools.FieldRef<HeadMountedDisplay, HUDApp> AltitudeRef =
+        AccessTools.FieldRefAccess<HeadMountedDisplay, HUDApp>("altitude");
+    private static readonly AccessTools.FieldRef<HeadMountedDisplay, HUDApp> SpeedRef =
+        AccessTools.FieldRefAccess<HeadMountedDisplay, HUDApp>("speed");
+    private static readonly AccessTools.FieldRef<HeadMountedDisplay, HUDApp> BearingRef =
+        AccessTools.FieldRefAccess<HeadMountedDisplay, HUDApp>("bearing");
+    private static readonly AccessTools.FieldRef<HeadMountedDisplay, Aircraft> AircraftPrevRef =
+        AccessTools.FieldRefAccess<HeadMountedDisplay, Aircraft>("aircraftPrev");
+    private static readonly AccessTools.FieldRef<HeadMountedDisplay, bool> TelemetryVisibleRef =
+        AccessTools.FieldRefAccess<HeadMountedDisplay, bool>("telemetryVisible");
 
-    private struct State
-    {
-        public Transform HudCenter;
-        public Vector3 HudCenterPosition;
-        public float HideDistance;
-    }
+    private static float _nextLog;
 
     [HarmonyPrefix]
-    private static void Prefix(HeadMountedDisplay __instance, out State? __state)
+    private static bool Prefix(HeadMountedDisplay __instance)
     {
-        __state = null;
-        if (!UnityEngine.XR.XRSettings.enabled) return;
+        if (!UnityEngine.XR.XRSettings.enabled) return true;
 
-        var hudCenter = SceneSingleton<FlightHud>.i != null ? SceneSingleton<FlightHud>.i.GetHUDCenter() : null;
-        if (hudCenter == null) return;
+        var combatHud = SceneSingleton<CombatHUD>.i;
+        if (!TelemetryVisibleRef(__instance) || combatHud == null || combatHud.aircraft == null) return false;
 
-        var hmd = __instance.transform;
-        __state = new State
+        var horizon = HorizonRef(__instance);
+        var altitude = AltitudeRef(__instance);
+        var speed = SpeedRef(__instance);
+        var bearing = BearingRef(__instance);
+        if (horizon == null || altitude == null || speed == null || bearing == null) return true;
+
+        var aircraft = combatHud.aircraft;
+        if (aircraft != AircraftPrevRef(__instance))
         {
-            HudCenter = hudCenter,
-            HudCenterPosition = hudCenter.position,
-            HideDistance = HideDistanceRef(__instance),
-        };
+            bearing.Initialize(aircraft);
+            horizon.Initialize(aircraft);
+            altitude.Initialize(aircraft);
+            speed.Initialize(aircraft);
+            AircraftPrevRef(__instance) = aircraft;
+        }
 
-        // NOVRHMDBehavior and NOVRFlightHudBehavior both place their canvases around the HUD
-        // space origin (the eye), so the ray from the origin through the HUD centre is the
-        // direction the pilot sees the HUD in.
-        var direction = hudCenter.position.normalized;
-        var normal = hmd.forward;
-        var facing = Vector3.Dot(direction, normal);
-        hudCenter.position = facing > 0.05f
-            ? direction * (Vector3.Dot(hmd.position, normal) / facing)
-            : hmd.position - normal * 1e6f; // HUD behind the view: nothing overlaps it
+        horizon.Refresh();
+        altitude.Refresh();
+        speed.Refresh();
+        bearing.Refresh();
 
-        // The game's own radius (bearing angle * half the HMD size, in pixels) works out to
-        // roughly 90 degrees here, so the readouts only came back when looking fully sideways.
-        // Hide a readout only while it is within HMD Hide Angle of the main HUD centre, so each
-        // one appears as soon as it is clear of the HUD.
-        var angle = Mathf.Clamp(VrUi.SpecialBehavior.PitchLadderConfig.HmdHideAngle.Value, 2f, 60f);
-        HideDistanceRef(__instance) = Mathf.Abs(Vector3.Dot(hmd.position, normal)) * Mathf.Tan(angle * Mathf.Deg2Rad);
+        // The HUD space has the eye at its origin and the main HUD straight ahead (+Z).
+        var hideAngle = Mathf.Clamp(VrUi.SpecialBehavior.PitchLadderConfig.HmdHideAngle.Value, 0f, 60f);
+        var log = Time.unscaledTime >= _nextLog;
+        if (log) _nextLog = Time.unscaledTime + 5f;
+        var report = log ? new System.Text.StringBuilder("[NOVR] HMD declutter:") : null;
+
+        Apply(altitude, hideAngle, report);
+        Apply(speed, hideAngle, report);
+        Apply(bearing, hideAngle, report);
+        Apply(horizon, hideAngle, report);
+
+        if (report != null) Debug.Log(report.ToString());
+        return false;
     }
 
-    [HarmonyFinalizer]
-    private static void Finalizer(HeadMountedDisplay __instance, State? __state)
+    private static void Apply(HUDApp app, float hideAngle, System.Text.StringBuilder? report)
     {
-        if (__state == null) return;
-        var state = __state.Value;
-        if (state.HudCenter != null) state.HudCenter.position = state.HudCenterPosition;
-        HideDistanceRef(__instance) = state.HideDistance;
+        var angle = Vector3.Angle(app.transform.position, Vector3.forward);
+        var show = angle > hideAngle;
+        if (app.gameObject.activeSelf != show) app.gameObject.SetActive(show);
+        report?.Append($" {app.name}={angle:F0}deg/{(show ? "on" : "off")}/{(app.gameObject.activeInHierarchy ? "vis" : "hidden-parent")}");
     }
 }
