@@ -377,8 +377,10 @@ namespace NOVR.VrUi
                 // in game rather than at eye-level + 0.8.
                 // Rotation: controller's own tracking orientation — not multiplied by
                 // headset rotation, so the ray direction does not follow the HMD / aircraft.
-                worldPosition = NOVRHeadsetData.Translation + (trackingPos - _rawHeadPos);
-                worldRotation = trackingRot;
+                // Both go through the recenter yaw too, so controllers stay aligned with the
+                // head after an in-game recenter.
+                worldPosition = NOVRHeadsetData.Translation + NOVRHeadsetData.RotationCalibrationOffset * (trackingPos - _rawHeadPos);
+                worldRotation = NOVRHeadsetData.RotationCalibrationOffset * trackingRot;
                 return true;
             }
 

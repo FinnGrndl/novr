@@ -10,7 +10,8 @@ public class NOVRHeadsetData : NOVRBehaviour
     public static Vector3 TranslationAnchor { get; private set; }
     public static Vector3 Translation { get; private set; }
     public static Vector3 TranslationCalibrationOffset { get; private set; }
-    public static Vector3 TranslationError => Translation - TranslationCalibrationOffset - CockpitOffset - TranslationAnchor;
+    public static Vector3 TranslationError =>
+        Quaternion.Inverse(RotationCalibrationOffset) * (Translation - CockpitOffset - TranslationAnchor) - TranslationCalibrationOffset;
 
     // True once the head position has been captured, either automatically or by a manual recenter.
     // Automatic calibration only happens while this is false, so the view is never re-centred behind
@@ -105,6 +106,8 @@ public class NOVRHeadsetData : NOVRBehaviour
 
     private void Update()
     {
+        EnsureTrackingOrigin();
+        ApplyPendingOriginRecenter();
         UpdateTransform();
     }
 
@@ -115,8 +118,63 @@ public class NOVRHeadsetData : NOVRBehaviour
 
     private void UpdateTransform()
     {
-        Translation = TranslationAnchor + TranslationCalibrationOffset + CockpitOffset + GetHeadPosition();
+        // The head's movement since the calibration point is turned by the recenter yaw as well.
+        // Without it an in-game recenter rotated the view but not the tracking space, so leaning
+        // forward moved the head sideways and the view drifted away from the centre.
+        Translation = TranslationAnchor + CockpitOffset + RotationCalibrationOffset * (GetHeadPosition() + TranslationCalibrationOffset);
         Rotation = RotationCalibrationOffset * GetHeadRotation();
+    }
+
+    // ------------------------------------------------------------------ runtime recenter
+
+    private static readonly System.Collections.Generic.List<XRInputSubsystem> InputSubsystems = new();
+    private static XRInputSubsystem? _hookedSubsystem;
+    private static bool _originRecenterPending;
+
+    /// <summary>
+    /// Uses the headset runtime's own seated space (OpenXR LOCAL / Unity "Device"), which is the
+    /// space the Oculus / Virtual Desktop recenter moves, and follows that recenter: when the
+    /// runtime re-centres its origin, NOVR's own offsets are re-captured instead of being stacked
+    /// on top of the new origin (which left the view offset from the runtime's centre).
+    /// </summary>
+    private static void EnsureTrackingOrigin()
+    {
+        if (_hookedSubsystem != null && _hookedSubsystem.running) return;
+
+        SubsystemManager.GetSubsystems(InputSubsystems);
+        foreach (var subsystem in InputSubsystems)
+        {
+            if (subsystem == null || !subsystem.running) continue;
+
+            if ((subsystem.GetSupportedTrackingOriginModes() & TrackingOriginModeFlags.Device) != 0 &&
+                subsystem.GetTrackingOriginMode() != TrackingOriginModeFlags.Device)
+            {
+                var ok = subsystem.TrySetTrackingOriginMode(TrackingOriginModeFlags.Device);
+                Debug.Log($"[NOVR] Tracking origin set to Device (seated/LOCAL): {ok}.");
+            }
+
+            subsystem.trackingOriginUpdated -= OnTrackingOriginUpdated;
+            subsystem.trackingOriginUpdated += OnTrackingOriginUpdated;
+            _hookedSubsystem = subsystem;
+            Debug.Log($"[NOVR] Tracking origin mode: {subsystem.GetTrackingOriginMode()}.");
+            return;
+        }
+    }
+
+    private static void OnTrackingOriginUpdated(XRInputSubsystem subsystem)
+    {
+        _originRecenterPending = true;
+    }
+
+    private static void ApplyPendingOriginRecenter()
+    {
+        if (!_originRecenterPending) return;
+        _originRecenterPending = false;
+
+        // The runtime has just made the current head pose its new centre, yaw included.
+        RotationCalibrationOffset = Quaternion.identity;
+        CalibrateTranslation();
+        Debug.Log("[NOVR] Headset runtime recentered; NOVR re-captured the head position.");
     }
 
     private static Vector3 GetHeadPosition()
