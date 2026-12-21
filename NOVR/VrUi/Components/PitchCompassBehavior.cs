@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Reflection;
 using HarmonyLib;
 using UnityEngine;
@@ -14,17 +14,17 @@ public class PitchCompassBehavior : MonoBehaviour
     private const float PitchStepDegrees = PitchRangeDegrees / FullPitchStepCount;
     private const string SliceRootName = "NOVR_PitchCompassSlices";
 
-    private static readonly FieldInfo PitchCompassField = AccessTools.Field(typeof(global::FlightHud), "pitchCompass");
-    private static readonly FieldInfo CockpitTransformField = AccessTools.Field(typeof(global::FlightHud), "cockpitTransform");
+    private static readonly FieldInfo PitchCompassField = AccessTools.Field(typeof(FlightHud), "pitchCompass");
+    private static readonly FieldInfo CockpitTransformField = AccessTools.Field(typeof(FlightHud), "cockpitTransform");
 
     private RawImage _sourcePitchCompass;
     private RectTransform _sliceRoot;
+    private Material _depthTestedMaterial;
     private float _fullTextureDisplayHeight;
     private bool _hasBuiltSlices;
     private float _lineThickness = 1f;
     private float _ladderWidth = 1f;
-    private readonly List<Transform> _slices = new();
-    
+
     
     private FlightHud _flightHud;
     private Transform _cockpitTransform;
@@ -63,60 +63,132 @@ public class PitchCompassBehavior : MonoBehaviour
     }
 
     /// <summary>
-    /// Shows the pitch bands in a window centered on dead ahead — the
-    /// aircraft nose / HUD center (hud, not hmd), not the current view
-    /// direction. The window is always at least Pitch Ladder Range degrees
-    /// each way, so pitch lines around center view are always visible, and
-    /// tilting the head up or down expands it vertically in that direction,
-    /// revealing additional pitch lines. Only the vertical component of the
-    /// head offset matters: looking sideways never shifts the window. The
-    /// bands themselves stay world/horizon-referenced (the horizon line
-    /// always points at the true horizon).
+    /// Ported from the FinnGrndl fork: shows the pitch bands only in a window centred on dead
+    /// ahead (the aircraft nose, not the view direction), at least Pitch Ladder Range degrees
+    /// each way. Tilting the head up or down widens the window in that direction; looking
+    /// sideways never shifts it. Without this every band up to the zenith was drawn, so the
+    /// ladder ran straight up through the sky.
     /// </summary>
     private void UpdateSliceVisibility()
     {
-        var referenceTransform = APIBus.CockpitHudReference?.transform;
-        if (referenceTransform == null || _cockpitTransform == null)
+        if (_cockpitTransform == null)
         {
             return;
         }
 
-        // Vertical angle of the aircraft nose: the pitch band shown at the
-        // HUD center. Bands are measured against this, so the window is
-        // always centered on dead ahead.
-        var deadAheadPitch = VerticalPitch(_cockpitTransform.forward);
-        var minRange = Mathf.Clamp(ModConfiguration.Instance.PitchLadderRange.Value, 5f, 90f);
-        var headTilt = VerticalPitch(referenceTransform.forward) - deadAheadPitch;
-        var upRange = Mathf.Clamp(Mathf.Max(minRange, headTilt), 0f, 90f);
-        var downRange = Mathf.Clamp(Mathf.Max(minRange, -headTilt), 0f, 90f);
+        // Clipped to the main HUD: only bands whose centre lies within Pitch Ladder Range of
+        // the nose are drawn, whatever the head does. (The fork's head-tilt expansion is gone:
+        // measured against the world vertical, a rolled aircraft plus a sideways look opened
+        // the window and swept bands across the view.)
+        // HUD space is cockpit-aligned with the eye at the origin; the main HUD sits straight
+        // ahead at (0, 0, 1000), so that is where the nose is for the slices too.
+        var nose = Vector3.forward;
+        var range = Mathf.Clamp(PitchLadderConfig.Range.Value, 5f, 90f);
+        var cos = Mathf.Cos(range * Mathf.Deg2Rad);
+        var k = 1f / (cos * cos);
 
-        foreach (var slice in _slices)
+        // Each band is a straight line on its own plane. A rolled aircraft turns the bands on
+        // their side, so hiding whole bands by their centre still let them reach far out of the
+        // HUD. Every band is therefore cut to the part that lies inside a circle of Pitch Ladder
+        // Range around the main HUD: the visible width and the texture window are trimmed to it.
+        foreach (var clip in _clips)
         {
-            if (slice == null)
+            var t = clip.Rect;
+            if (t == null)
             {
                 continue;
             }
 
-            var slicePitch = VerticalPitch(slice.forward) - deadAheadPitch;
-            var visible = slicePitch >= -downRange && slicePitch <= upRange;
-            if (slice.gameObject.activeSelf != visible)
+            if (clip.Image == null)
             {
-                slice.gameObject.SetActive(visible);
+                SetActive(t, Vector3.Angle(t.forward, nose) <= range);
+                continue;
             }
+
+            var c = _sliceRoot.TransformPoint(clip.BaseLocal);
+            var unit = t.TransformVector(Vector3.right);
+            var unitLength = unit.magnitude;
+            var az = Vector3.Dot(c, nose);
+            if (unitLength < 1e-6f || az <= 0f)
+            {
+                SetActive(t, false);
+                continue;
+            }
+
+            var r = unit / unitLength;
+            var halfWidth = clip.BaseWidth * 0.5f * unitLength;
+
+            // Points c + r*s inside the cone: |P|^2 <= k (P.N)^2, a quadratic in s.
+            var bz = Vector3.Dot(r, nose);
+            var a = 1f - k * bz * bz;
+            var b = 2f * (Vector3.Dot(c, r) - k * az * bz);
+            var cc = c.sqrMagnitude - k * az * az;
+            var disc = b * b - 4f * a * cc;
+            if (a <= 1e-6f || disc <= 0f)
+            {
+                SetActive(t, false);
+                continue;
+            }
+
+            var root = Mathf.Sqrt(disc);
+            var s1 = Mathf.Max((-b - root) / (2f * a), -halfWidth);
+            var s2 = Mathf.Min((-b + root) / (2f * a), halfWidth);
+            if (s2 - s1 < halfWidth * 0.01f)
+            {
+                SetActive(t, false);
+                continue;
+            }
+
+            SetActive(t, true);
+            t.sizeDelta = new Vector2((s2 - s1) / unitLength, t.sizeDelta.y);
+            t.position = c + r * ((s1 + s2) * 0.5f);
+            var span = 2f * halfWidth;
+            clip.Image.uvRect = new Rect(
+                clip.BaseUv.x + clip.BaseUv.width * ((s1 + halfWidth) / span),
+                clip.BaseUv.y,
+                clip.BaseUv.width * ((s2 - s1) / span),
+                clip.BaseUv.height);
         }
     }
 
-    /// <summary>
-    /// Signed vertical angle of a direction above the horizontal (world up)
-    /// plane, in degrees. This is yaw-independent: only the vertical
-    /// component of the direction counts, so looking sideways never changes
-    /// the pitch ladder window.
-    /// </summary>
+    private static void SetActive(Component component, bool active)
+    {
+        if (component.gameObject.activeSelf != active)
+        {
+            component.gameObject.SetActive(active);
+        }
+    }
+
+    private sealed class SliceClip
+    {
+        public RectTransform Rect = null!;
+        public RawImage? Image;
+        public Vector3 BaseLocal;
+        public float BaseWidth;
+        public Rect BaseUv;
+    }
+
+    private readonly List<SliceClip> _clips = new();
+
+    private void AddClip(GameObject slice)
+    {
+        var rect = (RectTransform)slice.transform;
+        var image = slice.GetComponent<RawImage>();
+        _clips.Add(new SliceClip
+        {
+            Rect = rect,
+            Image = image,
+            BaseLocal = rect.localPosition,
+            BaseWidth = rect.sizeDelta.x,
+            BaseUv = image != null ? image.uvRect : default,
+        });
+    }
+
     private static float VerticalPitch(Vector3 direction)
     {
         return Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
     }
-    
+
 
     
     private void BuildSlices()
@@ -125,7 +197,7 @@ public class PitchCompassBehavior : MonoBehaviour
         {
             return;
         }
-        _flightHud = GetComponent<global::FlightHud>();
+        _flightHud = GetComponent<FlightHud>();
         if (_flightHud == null)
         {
             Debug.LogWarning($"{nameof(PitchCompassBehavior)}: Could not find FlightHud on {name}");
@@ -152,16 +224,13 @@ public class PitchCompassBehavior : MonoBehaviour
             return;
         }
 
-        _lineThickness = Mathf.Clamp(ModConfiguration.Instance.HudLineThickness.Value, 0.5f, 3f);
-        _ladderWidth = Mathf.Clamp(ModConfiguration.Instance.PitchLadderWidth.Value, 0.15f, 1f);
+        _lineThickness = Mathf.Clamp(PitchLadderConfig.LineThickness.Value, 0.5f, 3f);
+        _ladderWidth = Mathf.Clamp(PitchLadderConfig.Width.Value, 0.15f, 1f);
 
         var sourceRectTransform = _sourcePitchCompass.rectTransform;
         _fullTextureDisplayHeight = sourceRectTransform.rect.height / _sourcePitchCompass.uvRect.height;
         _sliceRoot = CreateSliceRoot(sourceRectTransform);
 
-        // All pitch bands are built; which ones are visible is decided per
-        // frame by UpdateSliceVisibility, so the ladder window follows the
-        // camera while the bands themselves stay horizon-referenced.
         for (var sliceIndex = 0; sliceIndex < FullPitchStepCount; sliceIndex++)
         {
             var slice = CreateSliceImage(sourceTexture, sliceIndex);
@@ -181,17 +250,19 @@ public class PitchCompassBehavior : MonoBehaviour
             slice.transform.SetParent(_sliceRoot, true);
             opposite.transform.SetParent(_sliceRoot, true);
 
-            // Thicken the ladder lines (and tick marks/labels) by scaling the
-            // band content vertically within each slice. Pitch spacing is
-            // defined by the slice rotation, so the ladder angles stay exact.
+            // Thicker lines by scaling the band content vertically; the pitch spacing comes
+            // from the slice rotation, so the ladder angles stay exact.
             slice.transform.localScale = new Vector3(0.8f, 0.8f * _lineThickness, 0.8f);
             opposite.transform.localScale = new Vector3(0.8f, 0.8f * _lineThickness, 0.8f);
 
-            _slices.Add(slice.transform);
-            _slices.Add(opposite.transform);
+            AddClip(slice);
+            AddClip(opposite);
         }
         
-        LayerHelper.SetLayerRecursive(_sliceRoot, LayerHelper.GetVrUiLayer());
+        // The slices live on their own layer so only the depth-testing ClippedHudCamera
+        // renders them: cockpit geometry occludes them, leaving the ladder visible only
+        // through the windscreen.
+        LayerHelper.SetLayerRecursive(_sliceRoot, LayerHelper.GetVrUiClippedHudLayer());
 
         _hasBuiltSlices = true;
         Debug.Log($"{nameof(PitchCompassBehavior)}: Split pitch compass into {SliceCount} slices");
@@ -222,8 +293,10 @@ public class PitchCompassBehavior : MonoBehaviour
             Destroy(existing.gameObject);
         }
 
-        var root = new GameObject(SliceRootName, typeof(RectTransform)).GetComponent<RectTransform>();
-        
+        // The nested Canvas makes the slices a separate render batch culled by the slice
+        // root's own layer, instead of the parent FlightHud canvas layer.
+        var root = new GameObject(SliceRootName, typeof(RectTransform), typeof(Canvas)).GetComponent<RectTransform>();
+
         root.SetParent(_flightHud.transform, false);
         root.anchorMin = sourceRectTransform.anchorMin;
         root.anchorMax = sourceRectTransform.anchorMax;
@@ -258,16 +331,14 @@ public class PitchCompassBehavior : MonoBehaviour
         sliceTransform.pivot = new Vector2(0.5f, 0.5f);
         sliceTransform.anchoredPosition = new Vector2(0f, normalizedSliceBottom * _fullTextureDisplayHeight);
 
-        // Crop the ladder toward the view center: keep the middle `_ladderWidth`
-        // fraction of the texture at 1:1 scale (uvRect centered, sizeDelta
-        // reduced by the same factor). 1.0 keeps the full original width.
+        // Keep the middle _ladderWidth fraction of the texture at 1:1 scale.
         var uvLeft = (1f - _ladderWidth) * 0.5f;
         sliceTransform.sizeDelta = new Vector2(_sourcePitchCompass.rectTransform.rect.width * _ladderWidth, normalizedSliceHeight * _fullTextureDisplayHeight);
 
         var sliceImage = sliceObject.GetComponent<RawImage>();
         sliceImage.texture = sourceTexture;
         sliceImage.color = _sourcePitchCompass.color;
-        sliceImage.material = _sourcePitchCompass.material;
+        sliceImage.material = GetDepthTestedMaterial();
         sliceImage.raycastTarget = false;
         sliceImage.uvRect = new Rect(uvLeft, normalizedSliceBottom, _ladderWidth, normalizedSliceHeight);
         return sliceObject;
@@ -307,8 +378,6 @@ public class PitchCompassBehavior : MonoBehaviour
         var halfObject = new GameObject($"PitchCompassSlice_Wrapped_{nameSuffix}", typeof(RectTransform), typeof(RawImage));
         var halfTransform = halfObject.GetComponent<RectTransform>();
         halfTransform.SetParent(parent, false);
-
-        // Center-crop the wrapped endcap halves to match the regular slices.
         var uvLeft = (1f - _ladderWidth) * 0.5f;
         halfTransform.anchorMin = new Vector2(uvLeft, 0f);
         halfTransform.anchorMax = new Vector2(1f - uvLeft, 0f);
@@ -319,8 +388,36 @@ public class PitchCompassBehavior : MonoBehaviour
         var halfImage = halfObject.GetComponent<RawImage>();
         halfImage.texture = sourceTexture;
         halfImage.color = _sourcePitchCompass.color;
-        halfImage.material = _sourcePitchCompass.material;
+        halfImage.material = GetDepthTestedMaterial();
         halfImage.raycastTarget = false;
         halfImage.uvRect = new Rect(uvLeft, normalizedUvBottom, _ladderWidth, normalizedHalfHeight);
+    }
+
+    // Sprites/Default declares no ZTest state, so it depth-tests with the LEqual default,
+    // unlike the game's HUD shader which renders with ZTest Always.
+    private Material GetDepthTestedMaterial()
+    {
+        if (_depthTestedMaterial != null)
+        {
+            return _depthTestedMaterial;
+        }
+
+        var shader = Shader.Find("Sprites/Default");
+        if (shader == null)
+        {
+            Debug.LogWarning($"{nameof(PitchCompassBehavior)}: Sprites/Default not found, cockpit geometry will not occlude the pitch compass");
+            return _sourcePitchCompass.material;
+        }
+
+        _depthTestedMaterial = new Material(shader) { name = "NOVR_PitchCompass_DepthTested" };
+        return _depthTestedMaterial;
+    }
+
+    private void OnDestroy()
+    {
+        if (_depthTestedMaterial != null)
+        {
+            Destroy(_depthTestedMaterial);
+        }
     }
 }

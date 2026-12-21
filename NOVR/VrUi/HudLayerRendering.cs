@@ -10,15 +10,8 @@ using UnityEngine.XR;
 namespace NOVR.VrUi;
 
 /// <summary>
-/// Ported from upstream NOVR 0.5.2 (InfernoSuperNova/novr, PR #61) for Nuclear Option 0.35 /
-/// Unity 6.3: with URP Render Graph, overlay cameras in the main camera's stack no longer deliver
-/// pixels to the XR eye buffers, so the VR HUD, the captured menu/HUD panels and the cursor were
-/// invisible. This fork has a single VR UI camera (<see cref="NOUIManager.CockpitHudCamera"/>),
-/// so only the HUD layer is drawn; the clipped-layer path of the original is kept for parity
-/// but never anchored.
-///
 /// Draws NOVR's two HUD layers (the clipped HUD and the cockpit HUD) in a single Unity 6 URP
-/// Render Graph pass without rendering <c>NOUIManager.ClippedHudCamera</c> and
+/// Render Graph pass without rendering <see cref="NOUIManager.ClippedHudCamera"/> and
 /// <see cref="NOUIManager.CockpitHudCamera"/> as URP overlay cameras. Each overlay camera costs a
 /// full URP camera setup per eye (multi-pass stereo), which in a busy mission was ~17% of the
 /// frame rate. The cameras stay enabled (pose, near/far, culling, pointer raycasts) but out of
@@ -32,6 +25,7 @@ internal static class HudLayerRendering
 {
     private static readonly HudLayersPass ClippedPass = new("NOVR Clipped HUD");
     private static readonly HudLayersPass HudPass = new("NOVR HUD");
+    private static readonly HudLayersPass BothPass = new("NOVR HUD (both layers)");
 
     private static Camera? _cachedMainCamera;
     private static UniversalAdditionalCameraData? _cachedMainCameraData;
@@ -134,11 +128,10 @@ internal static class HudLayerRendering
 
             var stack = _cachedMainCameraData != null ? _cachedMainCameraData.cameraStack : null;
             _hudAnchor = LastEnabled(stack) ?? mainCamera;
-            // No clipped HUD camera in this fork.
-            _clippedAnchor = null;
+            _clippedAnchor = FindEnabled(stack, NOUIManager.CockpitRendererCameraName) ?? _hudAnchor;
         }
 
-        var drawClipped = _clippedAnchor != null && camera == _clippedAnchor;
+        var drawClipped = camera == _clippedAnchor;
         var drawHud = camera == _hudAnchor;
         if (!drawClipped && !drawHud) return;
 
@@ -148,10 +141,14 @@ internal static class HudLayerRendering
         var renderer = cameraData != null ? cameraData.scriptableRenderer : null;
         if (renderer == null) return;
 
-        if (drawClipped)
+        if (drawClipped && drawHud)
         {
-            // Unreachable while _clippedAnchor stays null; kept so a clipped layer can be added back.
-            ClippedPass.Setup(context, null, null);
+            BothPass.Setup(context, ui.ClippedHudCamera, ui.CockpitHudCamera);
+            renderer.EnqueuePass(BothPass);
+        }
+        else if (drawClipped)
+        {
+            ClippedPass.Setup(context, ui.ClippedHudCamera, null);
             renderer.EnqueuePass(ClippedPass);
         }
         else

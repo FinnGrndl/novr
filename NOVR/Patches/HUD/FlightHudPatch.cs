@@ -1,0 +1,55 @@
+using HarmonyLib;
+using NOVR.PatchHelper;
+using UnityEngine;
+
+namespace NOVR.Patches.HUD;
+
+internal static class FlightHudPatch
+{
+    private const float HudDistance = 1000.0f;
+    private const float VelocityVectorProjectionDistance = 1000.0f;
+    private static readonly AccessTools.FieldRef<global::FlightHud, Transform> CockpitTransformRef =
+        AccessTools.FieldRefAccess<global::FlightHud, Transform>("cockpitTransform");
+
+    
+    [PatchPostfix(typeof(FlightHud), "Update")]
+    private static void Update(FlightHud __instance)
+    {
+        var velocityVector = __instance.velocityVector;
+        if (velocityVector == null)
+            return;
+
+        var cockpitTransform = CockpitTransformRef(__instance);
+        // 0.35 removed FlightHud.cockpitRB; the game now reads aircraft.cockpit.rb directly.
+        // Explicit Unity null checks: ?. skips UnityEngine.Object's destroyed-object check.
+        var aircraft = __instance.CurrentAircraft;
+        if (aircraft == null || aircraft.cockpit == null)
+            return;
+
+        var cockpitRb = aircraft.cockpit.rb;
+        if (cockpitTransform == null || cockpitRb == null)
+            return;
+
+        var velocity = cockpitRb.linearVelocity;
+        velocityVector.gameObject.SetActive(velocity.magnitude > 10.0f);
+        if (!velocityVector.gameObject.activeSelf)
+            return;
+
+        var mainCamera = APIBus.MainCamera;
+        var cockpitHudCamera = APIBus.CockpitHudCamera;
+        if (mainCamera == null || cockpitHudCamera == null)
+            return;
+
+        var velocityWorldPosition = cockpitTransform.position + velocity * VelocityVectorProjectionDistance;
+        var mainCameraLocalPosition = mainCamera.transform.InverseTransformPoint(velocityWorldPosition);
+        if (mainCameraLocalPosition.z <= 0.0f)
+        {
+            velocityVector.enabled = false;
+            return;
+        }
+
+        velocityVector.enabled = true;
+        velocityVector.transform.position = cockpitHudCamera.transform.TransformPoint(mainCameraLocalPosition).normalized * HudDistance;
+        velocityVector.transform.forward = cockpitHudCamera.transform.forward;
+    }
+}

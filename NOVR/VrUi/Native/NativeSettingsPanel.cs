@@ -250,6 +250,24 @@ public class NativeSettingsPanel : MonoBehaviour
         AddFloatRow("Cloud Detail", () => PlayerSettings.graphics.CloudDetail, value => PlayerSettings.graphics.CloudDetail = value, 0f, 1f, 0.05f, value => $"{value * 100f:0}%");
         AddToggleRow("Grass", () => PlayerSettings.DetailSettings.GrassEnabled, value => PlayerSettings.DetailSettings.GrassEnabled = value);
         AddFloatRow("Tree Distance", () => PlayerSettings.DetailSettings.TreeRangeMultiplier, value => PlayerSettings.DetailSettings.TreeRangeMultiplier = value, DetailSettings.TreeRangeMultiplierMin, DetailSettings.TreeRangeMultiplierMax, 0.1f, value => $"{value:0.0}");
+        AddFloatRow(
+            "VR Render Scale",
+            () => ModConfiguration.Instance.RenderScale.Value,
+            value =>
+            {
+                var current = ModConfiguration.Instance.RenderScale.Value;
+                var rounded = Mathf.Round(value * 20f) / 20f;
+                // URP snaps values within 0.05 of 1.0 back to 1.0, and |1.05f - 1.0f| = 0.04999995f < 0.05f.
+                if (Mathf.Approximately(rounded, 1.05f))
+                {
+                    rounded = rounded > current ? 1.10f : 1.00f;
+                }
+                ModConfiguration.Instance.RenderScale.Value = rounded;
+            },
+            0.50f,
+            1.20f,
+            0.05f,
+            value => $"{value * 100f:0}%");
         AddActionRow("Graphics Defaults", "RESET", ResetGraphicsSettings);
     }
 
@@ -269,9 +287,11 @@ public class NativeSettingsPanel : MonoBehaviour
     private void RenderControlsTab()
     {
         AddActionRow("Control Bindings", "VIEW", () => SelectTab(SettingsTab.Bindings));
+        AddActionRow("Game Bindings Menu", "OPEN", OpenGameBindingsMenu);
         AddFloatRow("VR Zoom Speed", () => ModConfiguration.Instance.ZoomSpeed.Value, value => ModConfiguration.Instance.ZoomSpeed.Value = value, 0.1f, 20f, 0.1f, value => $"{value:0.0}x/s");
         AddFloatRow("VR Maximum Zoom", () => ModConfiguration.Instance.MaximumZoom.Value, value => ModConfiguration.Instance.MaximumZoom.Value = value, 1f, 10f, 0.25f, value => $"{value:0.##}x");
         AddToggleRow("VR Instant Zoom Out", () => ModConfiguration.Instance.InstantZoomOut.Value, value => ModConfiguration.Instance.InstantZoomOut.Value = value);
+        AddToggleRow("Mouse Cursor Follows Head", () => ModConfiguration.Instance.MouseCursorFollowsHead.Value, value => ModConfiguration.Instance.MouseCursorFollowsHead.Value = value);
         AddToggleRow("Virtual Joystick", () => PlayerSettings.virtualJoystickEnabled, value => SetPlayerBool("VirtualJoystickEnabled", value, static assigned => PlayerSettings.virtualJoystickEnabled = assigned, apply: true));
         AddToggleRow("Invert Virtual Pitch", () => PlayerSettings.virtualJoystickInvertPitch, value => SetPlayerBool("VirtualJoystickInvertPitch", value, static assigned => PlayerSettings.virtualJoystickInvertPitch = assigned, apply: true));
         AddToggleRow("Invert View Pitch", () => PlayerSettings.viewInvertPitch, value => SetPlayerBool("ViewInvertPitch", value, static assigned => PlayerSettings.viewInvertPitch = assigned, apply: true));
@@ -303,6 +323,7 @@ public class NativeSettingsPanel : MonoBehaviour
             13,
             TextAnchor.MiddleCenter,
             new Color(0.80f, 0.86f, 0.88f, 1f));
+        CreateMenuButton("GAME BINDINGS MENU", _contentRoot, new Vector2(585f, 292f), new Vector2(230f, 30f), ButtonColor, OpenGameBindingsMenu, 13);
 
         if (!ReInput.isReady)
         {
@@ -694,6 +715,13 @@ public class NativeSettingsPanel : MonoBehaviour
         }, 18);
     }
 
+    // Hands over to Rewired's bindings menu; NativeVrUiRoot hides this panel until Done is clicked.
+    private static void OpenGameBindingsMenu()
+    {
+        if (GameManager.controlMapper != null)
+            GameManager.controlMapper.Open();
+    }
+
     private void AddActionRow(string label, string buttonLabel, UnityEngine.Events.UnityAction action)
     {
         if (_contentRoot == null) return;
@@ -786,6 +814,8 @@ public class NativeSettingsPanel : MonoBehaviour
 
         PlayerSettings.graphics.Clear();
         PlayerSettings.DetailSettings.Clear();
+        if (ModConfiguration.Instance != null)
+            ModConfiguration.Instance.RenderScale.Value = 1.0f;
         ApplyAndRefresh();
     }
 

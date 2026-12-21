@@ -1,5 +1,7 @@
+using NOVR.Patches.UI;
 using NOVR.VrUi.SpecialBehavior;
 using System.Collections.Generic;
+using NuclearOption.Networking;
 using NuclearOption.Networking.Lobbies;
 using NuclearOption.Workshop;
 using UnityEngine;
@@ -16,6 +18,7 @@ public class NativeVrUiRoot : NOVRBehaviour
     private static readonly Vector2 NativeCanvasSize = new(2000f, 1125f);
     private const float MainMenuScanIntervalSeconds = 0.5f;
     private const float RequestedMenuTransitionSeconds = 0.5f;
+    private const float MissionLaunchEnvironmentSuppressionSeconds = 8f;
     private const float RecenterDelaySeconds = 2.0f;
     private const float LiveRecenterDelaySeconds = 3.0f;
     private const float AnchorResetAfterHiddenSeconds = 1.5f;
@@ -23,6 +26,8 @@ public class NativeVrUiRoot : NOVRBehaviour
     private const float RecenterWidgetDistanceMeters = 1.35f;
     private const float RecenterWidgetVerticalOffsetMeters = -0.42f;
     private const float RecenterWidgetCanvasScale = 0.0018f;
+    private const float NativeMenuEnvironmentHeightOffsetMeters = 0.0f;
+    private const float NativeMenuEnvironmentMinimumMenuCenterHeightBelowHeadMeters = -5.25f;
     private static readonly Vector2 RecenterWidgetCanvasSize = new(320f, 96f);
 
     private readonly NativeGameActionAdapter _actions = new();
@@ -36,6 +41,7 @@ public class NativeVrUiRoot : NOVRBehaviour
     private NativeSettingsPanel? _settingsPanel;
     private NativeWorkshopPanel? _workshopPanel;
     private NativeVrUiSettingsPanel? _vrUiSettingsPanel;
+    private NativeMenuEnvironment? _menuEnvironment;
     private GameObject? _recenterWidgetRoot;
     private Canvas? _recenterWidgetCanvas;
     private Button? _recenterWidgetButton;
@@ -55,10 +61,11 @@ public class NativeVrUiRoot : NOVRBehaviour
     private bool _workshopRequested;
     private float _workshopRequestTime;
     private bool _vrUiSettingsOpen;
+    private bool _missionLaunchPending;
+    private float _missionLaunchRequestTime;
     private float _nextMainMenuScanTime;
     private float _pendingRecenterTime;
     private bool _recenterPending;
-    private bool _menuAnchorInitialized;
     private float _pendingLiveRecenterTime;
     private bool _liveRecenterPending;
     private float _lastNativeUiVisibleTime = -100f;
@@ -70,6 +77,14 @@ public class NativeVrUiRoot : NOVRBehaviour
     public GameObject? OriginalMainCanvas => _mainCanvas;
     public NativeGameActionAdapter Actions => _actions;
 
+    private void OnDestroy()
+    {
+        if (_canvas != null)
+            VrCanvasHitTester.Unregister(_canvas);
+        if (_recenterWidgetCanvas != null)
+            VrCanvasHitTester.Unregister(_recenterWidgetCanvas);
+    }
+
     private void Start()
     {
         RefreshEnabledState();
@@ -79,50 +94,72 @@ public class NativeVrUiRoot : NOVRBehaviour
     {
         _pointerState.Update(VrUiCursor.I);
         EnsureRoot();
-        ScanForMainMenuCanvas();
 
-        if (!IsNativeMenuUiEnabled)
+        if (GameManager.gameState != GameState.Menu)
         {
             RestoreOriginalMainCanvas();
             if (_root != null)
             {
                 _root.SetActive(false);
             }
-            _menuAnchorInitialized = false;
+            _menuEnvironment?.Hide();
             ClearNativeCursorProjectionReference();
-            SetUtilityWidgetMode(ShouldShowStockNativeUiToggle()
-                ? UtilityWidgetMode.EnableNativeUi
-                : UtilityWidgetMode.Hidden);
-            // Recentering is not a menu feature, so it has to survive the early
-            // return that turns the native menu UI off. Upstream guards the
-            // equivalent block on GameManager.gameState; on this line the guard
-            // is the config toggle, so the shortcut is wired in here instead.
+            SetUtilityWidgetMode(UtilityWidgetMode.Hidden);
             HandleRecenterShortcut(false);
             UpdateLivePendingRecenter();
             return;
         }
 
+        // Menu only: there is no main menu canvas mid-mission, and the scan walks every loaded
+        // object, which in a big battle was a ~25 ms hitch twice a second.
+        ScanForMainMenuCanvas();
+
+        if (_missionLaunchPending &&
+            Time.unscaledTime - _missionLaunchRequestTime > MissionLaunchEnvironmentSuppressionSeconds)
+        {
+            _missionLaunchPending = false;
+        }
+
+        if (!IsNativeMenuUiEnabled)
+        {
+            // Keep MainCanvas suppressed while Rewired's ControlMapper is open in stock UI
+            // mode too so underlying menu/settings text never overlaps the bindings menu.
+            var controlMapperOpenInStock = IsControlMapperOpen();
+            SuppressOriginalMainCanvas(controlMapperOpenInStock);
+            if (_root != null)
+            {
+                _root.SetActive(false);
+            }
+            _menuEnvironment?.Hide();
+            ClearNativeCursorProjectionReference();
+            SetUtilityWidgetMode(ShouldShowStockNativeUiToggle() && !controlMapperOpenInStock
+                ? UtilityWidgetMode.EnableNativeUi
+                : UtilityWidgetMode.Hidden);
+            return;
+        }
+
         var mainCanvasActive = _mainCanvas != null && _mainCanvas.activeInHierarchy;
         var controlMapperOpen = IsControlMapperOpen();
+        var stockOverlayOpen = controlMapperOpen || CustomizeMissionMenuPatch.IsOpen;
         var topLevelMainMenuAvailable = _actions.IsTopLevelMainMenuAvailable;
         var waitingForSinglePlayerMissionPicker = _singlePlayerMissionPickerRequested &&
                                                   Time.unscaledTime - _singlePlayerMissionPickerRequestTime < RequestedMenuTransitionSeconds;
         var waitingForMultiplayer = _multiplayerRequested &&
                                     Time.unscaledTime - _multiplayerRequestTime < RequestedMenuTransitionSeconds;
         var shouldShowSinglePlayerMissionPicker = _singlePlayerMissionPickerRequested &&
-                                                  !controlMapperOpen &&
+                                                  !stockOverlayOpen &&
                                                   mainCanvasActive &&
                                                   (waitingForSinglePlayerMissionPicker ||
                                                    !topLevelMainMenuAvailable ||
                                                    IsMissionPickerAvailable());
         var shouldShowMultiplayer = _multiplayerRequested &&
-                                    !controlMapperOpen &&
+                                    !stockOverlayOpen &&
                                     mainCanvasActive &&
                                     (waitingForMultiplayer ||
                                      !topLevelMainMenuAvailable ||
                                      IsMultiplayerMenuAvailable());
         var shouldShowSettings = _settingsRequested &&
-                                 !controlMapperOpen &&
+                                 !stockOverlayOpen &&
                                  mainCanvasActive &&
                                  IsSettingsMenuAvailable();
         var waitingForSettingsMenu = _settingsRequested &&
@@ -131,17 +168,17 @@ public class NativeVrUiRoot : NOVRBehaviour
         var waitingForWorkshop = _workshopRequested &&
                                  Time.unscaledTime - _workshopRequestTime < RequestedMenuTransitionSeconds;
         var shouldShowWorkshop = _workshopRequested &&
-                                 !controlMapperOpen &&
+                                 !stockOverlayOpen &&
                                  mainCanvasActive &&
                                  (waitingForWorkshop ||
                                   !topLevelMainMenuAvailable ||
                                   IsWorkshopMenuAvailable());
         var shouldShowVrUiSettings = _vrUiSettingsOpen &&
-                                     !controlMapperOpen &&
+                                     !stockOverlayOpen &&
                                      mainCanvasActive &&
                                      topLevelMainMenuAvailable;
         var shouldShowMainMenu = mainCanvasActive &&
-                                 !controlMapperOpen &&
+                                 !stockOverlayOpen &&
                                  topLevelMainMenuAvailable &&
                                  !shouldShowSinglePlayerMissionPicker &&
                                  !shouldShowMultiplayer &&
@@ -167,6 +204,18 @@ public class NativeVrUiRoot : NOVRBehaviour
         _vrUiSettingsPanel?.SetVisible(shouldShowVrUiSettings);
 
         var shouldShowNativeUi = shouldShowMainMenu || shouldShowSinglePlayerMissionPicker || shouldShowMultiplayer || shouldShowSettings || shouldShowWorkshop || shouldShowVrUiSettings;
+        var shouldKeepEnvironmentForMenuTransition = !stockOverlayOpen &&
+                                                     (waitingForSinglePlayerMissionPicker ||
+                                                      waitingForMultiplayer ||
+                                                      waitingForSettingsMenu ||
+                                                      waitingForWorkshop ||
+                                                      _singlePlayerMissionPickerRequested ||
+                                                      _multiplayerRequested ||
+                                                      _settingsRequested ||
+                                                      _workshopRequested ||
+                                                      _vrUiSettingsOpen);
+        var shouldShowNativeEnvironment = !_missionLaunchPending &&
+                                          (shouldShowNativeUi || shouldKeepEnvironmentForMenuTransition);
         HandleRecenterShortcut(shouldShowNativeUi);
         UpdatePlacement(shouldShowNativeUi);
         UpdatePendingRecenter(shouldShowNativeUi);
@@ -176,7 +225,13 @@ public class NativeVrUiRoot : NOVRBehaviour
             _root.SetActive(shouldShowNativeUi);
         }
 
-        SuppressOriginalMainCanvas(shouldShowNativeUi);
+        if (_root != null)
+        {
+            _menuEnvironment?.UpdateEnvironment(_root.transform, shouldShowNativeEnvironment);
+        }
+
+        // Keep the original menu hidden while Rewired's bindings menu is open over native settings.
+        SuppressOriginalMainCanvas(shouldShowNativeUi || controlMapperOpen);
     }
 
     protected override void OnSettingChanged()
@@ -198,7 +253,7 @@ public class NativeVrUiRoot : NOVRBehaviour
         {
             _root.SetActive(false);
         }
-        _menuAnchorInitialized = false;
+        _menuEnvironment?.Hide();
         ClearNativeCursorProjectionReference();
         SetUtilityWidgetMode(UtilityWidgetMode.Hidden);
     }
@@ -222,24 +277,27 @@ public class NativeVrUiRoot : NOVRBehaviour
         _root.AddComponent<GraphicRaycaster>();
         LayerHelper.SetLayerRecursive(_root.transform, LayerHelper.GetVrUiLayer());
 
+        VrCanvasHitTester.Register(_canvas);
+
         _mainMenuShell = _root.AddComponent<NativeMainMenuShell>();
         _mainMenuShell.Initialize(_actions, rectTransform, OpenVrUiSettingsPanel);
         _mainMenuShell.SetOriginalMainCanvas(_mainCanvas);
         _multiplayerPanel = _root.AddComponent<NativeMultiplayerPanel>();
-        _multiplayerPanel.Initialize(_actions, rectTransform);
+        _multiplayerPanel.Initialize(_actions, rectTransform, OnMissionLaunchRequested);
         _multiplayerPanel.SetVisible(false);
         _singlePlayerMissionPanel = _root.AddComponent<NativeSinglePlayerMissionPanel>();
-        _singlePlayerMissionPanel.Initialize(_actions, rectTransform);
+        _singlePlayerMissionPanel.Initialize(_actions, rectTransform, OnMissionLaunchRequested);
         _singlePlayerMissionPanel.SetVisible(false);
         _settingsPanel = _root.AddComponent<NativeSettingsPanel>();
         _settingsPanel.Initialize(_actions, rectTransform);
         _settingsPanel.SetVisible(false);
         _workshopPanel = _root.AddComponent<NativeWorkshopPanel>();
-        _workshopPanel.Initialize(_actions, rectTransform);
+        _workshopPanel.Initialize(_actions, rectTransform, OnWorkshopBackRequested);
         _workshopPanel.SetVisible(false);
         _vrUiSettingsPanel = _root.AddComponent<NativeVrUiSettingsPanel>();
         _vrUiSettingsPanel.Initialize(rectTransform, CloseVrUiSettingsPanel, RecenterMenu);
         _vrUiSettingsPanel.SetVisible(false);
+        _menuEnvironment = gameObject.AddComponent<NativeMenuEnvironment>();
         CreateRecenterWidget();
         _actions.ActionInvoked += OnNativeActionInvoked;
         _root.SetActive(false);
@@ -253,6 +311,12 @@ public class NativeVrUiRoot : NOVRBehaviour
 
         var menuDistance = GetNativeMenuDistance();
         var menuHeightOffset = GetNativeMenuHeightOffset();
+        var environmentEnabled = ModConfiguration.Instance?.EnableNativeMenuEnvironment.Value == true;
+        if (environmentEnabled)
+        {
+            menuHeightOffset += NativeMenuEnvironmentHeightOffsetMeters;
+        }
+
         var menuScale = BaseCanvasScale * GetNativeMenuScale();
         _root.transform.localScale = Vector3.one * menuScale;
 
@@ -266,56 +330,29 @@ public class NativeVrUiRoot : NOVRBehaviour
         {
             ClearNativeCursorProjectionReference();
             SetUtilityWidgetMode(UtilityWidgetMode.Hidden);
-            if (_menuAnchorInitialized && Time.unscaledTime - _lastNativeUiVisibleTime > AnchorResetAfterHiddenSeconds)
-            {
-                _menuAnchorInitialized = false;
-            }
             return;
         }
 
         _lastNativeUiVisibleTime = Time.unscaledTime;
         SetUtilityWidgetMode(UtilityWidgetMode.Recenter);
-
-        if (!_menuAnchorInitialized)
-        {
-            CaptureMenuAnchor();
-        }
+        
 
         _root.transform.SetParent(null, true);
-        ApplyMenuAnchor(menuDistance, menuHeightOffset);
+        ApplyMenuAnchor(
+            menuDistance,
+            menuHeightOffset,
+            environmentEnabled
+                ? NativeMenuEnvironmentMinimumMenuCenterHeightBelowHeadMeters
+                : MinimumMenuCenterHeightBelowHeadMeters);
         ApplyNativeCursorProjectionReference();
     }
 
-    private const int GazeAnchorPriority = 2;
-
-    private void CaptureMenuAnchor()
+    private void ApplyMenuAnchor(float menuDistance, float menuHeightOffset, float minimumMenuCenterHeightBelowHeadMeters)
     {
-        var reference = APIBus.CockpitHudReference.transform;
-        var forward = Vector3.ProjectOnPlane(reference.forward, Vector3.up);
-        if (forward.sqrMagnitude < 0.0001f)
-        {
-            forward = _menuAnchorInitialized
-                ? _menuAnchorRotation * Vector3.forward
-                : Vector3.ProjectOnPlane(_root != null ? _root.transform.forward : Vector3.forward, Vector3.up);
-        }
-        if (forward.sqrMagnitude < 0.0001f)
-        {
-            forward = Vector3.forward;
-        }
-
-        forward.Normalize();
-
-        _menuAnchorPosition = reference.position;
-        _menuAnchorRotation = Quaternion.LookRotation(forward, Vector3.up);
-        _menuAnchorInitialized = true;
-    }
-
-    private void ApplyMenuAnchor(float menuDistance, float menuHeightOffset)
-    {
-        if (_root == null || !_menuAnchorInitialized) return;
+        if (_root == null) return;
 
         var position = _menuAnchorPosition + (_menuAnchorRotation * Vector3.forward) * menuDistance + Vector3.up * menuHeightOffset;
-        var minimumHeight = _menuAnchorPosition.y + MinimumMenuCenterHeightBelowHeadMeters;
+        var minimumHeight = _menuAnchorPosition.y + minimumMenuCenterHeightBelowHeadMeters;
         if (position.y < minimumHeight)
         {
             position.y = minimumHeight;
@@ -323,17 +360,11 @@ public class NativeVrUiRoot : NOVRBehaviour
 
         _root.transform.position = position;
         _root.transform.rotation = _menuAnchorRotation;
-
-        // Head-gaze amplification measures from the centre of whatever the
-        // cursor is pointed at; the native panel is that surface while it is up.
-        VrUiCursor.I?.SetGazeAnchorCenter(position, GazeAnchorPriority);
     }
 
     private void ApplyNativeCursorProjectionReference()
     {
-        if (!_menuAnchorInitialized) return;
-
-        VrUiCursor.I?.SetProjectionReferenceRotation(_menuAnchorRotation);
+        VrUiCursor.I?.SetProjectionReference(_menuAnchorPosition, _menuAnchorRotation);
     }
 
     private static void ClearNativeCursorProjectionReference()
@@ -389,7 +420,6 @@ public class NativeVrUiRoot : NOVRBehaviour
         NOVRHeadsetData.CalibrateRotation();
         _recenterPending = false;
         UpdateRecenterButtonText();
-        UpdateRecenterWidgetPlacement();
         Debug.Log("[NOVR] Native VR UI recentered.");
     }
 
@@ -457,6 +487,8 @@ public class NativeVrUiRoot : NOVRBehaviour
         _recenterWidgetRoot.AddComponent<GraphicRaycaster>();
         LayerHelper.SetLayerRecursive(_recenterWidgetRoot.transform, LayerHelper.GetVrUiLayer());
 
+        VrCanvasHitTester.Register(_recenterWidgetCanvas);
+
         var button = CreateRecenterButton(
             "VR CENTER",
             rectTransform,
@@ -475,24 +507,10 @@ public class NativeVrUiRoot : NOVRBehaviour
     {
         if (_recenterWidgetRoot == null) return;
 
-        // Anchor the widget in world space instead of parenting it to the
-        // head: once placed it stays put, so the head-gaze cursor (always at
-        // the center of the view) can be aimed at it. Re-placed on recenter.
-        if (_recenterWidgetRoot.transform.parent != null)
-        {
-            _recenterWidgetRoot.transform.SetParent(null, true);
-        }
-
         var reference = APIBus.CockpitHudReference.transform;
-        var forward = Vector3.ProjectOnPlane(reference.forward, Vector3.up);
-        if (forward.sqrMagnitude < 0.0001f)
-        {
-            forward = Vector3.forward;
-        }
-
-        _recenterWidgetRoot.transform.position = reference.position +
-            reference.rotation * new Vector3(0f, RecenterWidgetVerticalOffsetMeters, RecenterWidgetDistanceMeters);
-        _recenterWidgetRoot.transform.rotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+        _recenterWidgetRoot.transform.SetParent(reference, false);
+        _recenterWidgetRoot.transform.localPosition = new Vector3(0f, RecenterWidgetVerticalOffsetMeters, RecenterWidgetDistanceMeters);
+        _recenterWidgetRoot.transform.localRotation = Quaternion.identity;
         _recenterWidgetRoot.transform.localScale = Vector3.one * RecenterWidgetCanvasScale;
 
         if (_recenterWidgetCanvas != null)
@@ -516,21 +534,16 @@ public class NativeVrUiRoot : NOVRBehaviour
 
         if (!visible) return;
 
+        UpdateRecenterWidgetPlacement();
         UpdateRecenterButtonText();
 
-        if (!modeChanged) return;
-
-        // Place the widget once, in world space, when it first becomes visible
-        // (or its mode changes). A head-locked widget can never be hit by the
-        // head-gaze cursor, which sits at the center of the view — the user
-        // would have to chase it with their head. Fixed in space, the user can
-        // simply look at it to aim the gaze cursor at it.
-        UpdateRecenterWidgetPlacement();
-
-        var color = mode == UtilityWidgetMode.EnableNativeUi
-            ? new Color(0.12f, 0.34f, 0.20f, 0.96f)
-            : new Color(0.18f, 0.23f, 0.26f, 0.96f);
-        NativeButtonFeedback.SetNormalColor(_recenterWidgetButton, color);
+        if (modeChanged && _recenterWidgetButton != null)
+        {
+            var color = mode == UtilityWidgetMode.EnableNativeUi
+                ? new Color(0.12f, 0.34f, 0.20f, 0.96f)
+                : new Color(0.18f, 0.23f, 0.26f, 0.96f);
+            NativeButtonFeedback.SetNormalColor(_recenterWidgetButton, color);
+        }
     }
 
     private void OnUtilityWidgetClicked()
@@ -549,7 +562,6 @@ public class NativeVrUiRoot : NOVRBehaviour
         var config = ModConfiguration.Instance;
         config.EnableNativeMenuUi.Value = true;
         config.Config.Save();
-        _menuAnchorInitialized = false;
         SetNativeMenuRequestFromCurrentStockMenu();
         SetUtilityWidgetMode(UtilityWidgetMode.Hidden);
         Debug.Log("[NOVR] Native VR UI enabled from stock menu fallback button.");
@@ -587,17 +599,6 @@ public class NativeVrUiRoot : NOVRBehaviour
 
     private bool ShouldShowStockNativeUiToggle()
     {
-        // The button is the only in-headset way back to the native VR UI, and
-        // it was shown by default while the alternative to the native UI was
-        // the game's own flat menus. It no longer is: MenuCaptureBackend is
-        // simply !EnableNativeMenuUi, so with the native UI off the menus are
-        // on a VR panel already and this gate — MainCanvas active, which the
-        // capture *requires* — fires over every captured menu. Default off.
-        if (!ModConfiguration.Instance.ShowNativeUiButton.Value)
-        {
-            return false;
-        }
-
         if (_mainCanvas == null || !_mainCanvas.activeInHierarchy || IsControlMapperOpen())
         {
             return false;
@@ -667,6 +668,7 @@ public class NativeVrUiRoot : NOVRBehaviour
 
     private void ScanForMainMenuCanvas()
     {
+        if (_mainCanvas != null) return;
         if (Time.unscaledTime < _nextMainMenuScanTime) return;
 
         _nextMainMenuScanTime = Time.unscaledTime + MainMenuScanIntervalSeconds;
@@ -795,6 +797,11 @@ public class NativeVrUiRoot : NOVRBehaviour
         }
     }
 
+    private void OnWorkshopBackRequested()
+    {
+        _workshopRequested = false;
+    }
+
     private void OpenVrUiSettingsPanel()
     {
         _singlePlayerMissionPickerRequested = false;
@@ -821,6 +828,13 @@ public class NativeVrUiRoot : NOVRBehaviour
     {
         _vrUiSettingsOpen = false;
         _vrUiSettingsPanel?.SetVisible(false);
+    }
+
+    private void OnMissionLaunchRequested()
+    {
+        _missionLaunchPending = true;
+        _missionLaunchRequestTime = Time.unscaledTime;
+        _menuEnvironment?.Hide();
     }
 
     private void ShowSinglePlayerMissionPanelImmediately()

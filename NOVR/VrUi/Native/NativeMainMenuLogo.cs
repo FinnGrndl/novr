@@ -8,8 +8,6 @@ namespace NOVR.VrUi.Native;
 public static class NativeMainMenuLogo
 {
     private const string LogoAssetRelativePath = "Assets/MainMenuLogo.png";
-    // Unity 6 adds a ReadOnlySpan<byte> overload of LoadImage, which net48 cannot bind to
-    // (CS0518). Call the byte[] overload by reflection instead.
     private static readonly MethodInfo? LoadImageBytesMethod = typeof(ImageConversion).GetMethod(
         "LoadImage",
         BindingFlags.Public | BindingFlags.Static,

@@ -1,7 +1,7 @@
 ﻿#if CPP
-using System;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 #endif
+using System;
 using System.Collections.Generic;
 using NOVR.GameplayPatches;
 using NuclearOption.Effects.VolumetricClouds;
@@ -18,25 +18,89 @@ public class VrCameraManager: MonoBehaviour
     private static readonly string[] TrackedChildNames = {"cockpitRenderer", "postProcessingRenderer"};
 
     public static HashSet<Camera> IgnoredCameras = new();
-    
+
+    private enum CameraRole : byte
+    {
+        Other = 0,
+        Main = 1,
+        Menu = 2,
+    }
+
+    private static Camera[] _cameraBuffer = Array.Empty<Camera>();
+    private static readonly Dictionary<int, CameraRole> CameraRoleCache = new();
+    private static Camera? _cachedRootCamera;
+    private static Camera? _cachedTrackedCamera;
+    private static GameObject? _cachedLookupRoot;
+    private static Camera? _cachedLookupTracked;
+
+    private static CameraRole GetCameraRole(Camera camera)
+    {
+        var id = camera.GetInstanceID();
+        if (CameraRoleCache.TryGetValue(id, out var role))
+        {
+            return role;
+        }
+
+        if (CameraRoleCache.Count >= 256)
+        {
+            CameraRoleCache.Clear();
+        }
+
+        var name = camera.gameObject.name;
+        role = name == NuclearOptionMainCameraName
+            ? CameraRole.Main
+            : name == NuclearOptionMenuCameraName
+                ? CameraRole.Menu
+                : CameraRole.Other;
+        CameraRoleCache[id] = role;
+        return role;
+    }
+
     private void Update() // Todo: Make me behave on events if possible
     {
-        Camera[] cameras = new Camera[Camera.allCamerasCount];
-        Camera.GetAllCameras(cameras);
-
-        foreach (var camera in cameras)
+        var cameraCount = Camera.allCamerasCount;
+        if (cameraCount == 0)
         {
-            var gameObject = camera.gameObject;
-            if (gameObject.name is not (NuclearOptionMainCameraName or NuclearOptionMenuCameraName))
+            return;
+        }
+
+        if (_cameraBuffer.Length < cameraCount)
+        {
+            _cameraBuffer = new Camera[cameraCount];
+        }
+
+        var count = Camera.GetAllCameras(_cameraBuffer);
+        for (var i = 0; i < count; i++)
+        {
+            var camera = _cameraBuffer[i];
+            if (camera == null)
             {
                 continue;
             }
 
-            if (gameObject.name == NuclearOptionMainCameraName)
+            var role = GetCameraRole(camera);
+            if (role == CameraRole.Other)
             {
-                var existingTrackedCamera = GetTrackedMainCamera(gameObject);
+                continue;
+            }
+
+            if (role == CameraRole.Main)
+            {
+                if (_cachedRootCamera == camera && _cachedTrackedCamera != null)
+                {
+                    // Fast path: rig already bound and verified; only re-ensure if game re-enabled root or disabled tracked.
+                    if (camera.enabled || !_cachedTrackedCamera.enabled)
+                    {
+                        EnsureTrackedMainCameraRig(camera, _cachedTrackedCamera);
+                    }
+                    continue;
+                }
+
+                var existingTrackedCamera = GetTrackedMainCamera(camera.gameObject);
                 if (existingTrackedCamera != null)
                 {
+                    _cachedRootCamera = camera;
+                    _cachedTrackedCamera = existingTrackedCamera;
                     EnsureTrackedMainCameraRig(camera, existingTrackedCamera);
                     continue;
                 }
@@ -47,23 +111,45 @@ public class VrCameraManager: MonoBehaviour
                 continue;
             }
 
-            if (gameObject.name == NuclearOptionMainCameraName)
+            if (role == CameraRole.Main)
             {
                 SetUpMainCameraRig(camera);
             }
             else
             {
                 HandleChildCameras(camera);
-                gameObject.AddComponent<VrCamera>();
+                camera.gameObject.AddComponent<VrCamera>();
                 IgnoredCameras.Add(camera);
             }
+        }
+
+        if (_cachedTrackedCamera != null)
+        {
+            DetailRendererVrCameraFix.BindToTrackedCamera(_cachedTrackedCamera);
         }
     }
 
     public static Camera? GetTrackedMainCamera(GameObject gameCameraRoot)
     {
+        if (gameCameraRoot == null)
+        {
+            return null;
+        }
+
+        if (ReferenceEquals(_cachedLookupRoot, gameCameraRoot) && _cachedLookupTracked != null)
+        {
+            return _cachedLookupTracked;
+        }
+
         var trackedCameraTransform = gameCameraRoot.transform.Find(VrCameraChildName);
-        return trackedCameraTransform != null ? trackedCameraTransform.GetComponent<Camera>() : null;
+        var tracked = trackedCameraTransform != null ? trackedCameraTransform.GetComponent<Camera>() : null;
+        if (tracked != null)
+        {
+            _cachedLookupRoot = gameCameraRoot;
+            _cachedLookupTracked = tracked;
+        }
+
+        return tracked;
     }
 
     private void SetUpMainCameraRig(Camera rootCamera)
@@ -113,6 +199,11 @@ public class VrCameraManager: MonoBehaviour
         IgnoredCameras.Add(rootCamera);
         IgnoredCameras.Add(trackedCamera);
 
+        _cachedRootCamera = rootCamera;
+        _cachedTrackedCamera = trackedCamera;
+        _cachedLookupRoot = rootCamera.gameObject;
+        _cachedLookupTracked = trackedCamera;
+
         DetailRendererVrCameraFix.BindToTrackedCamera(trackedCamera);
     }
 
@@ -147,6 +238,11 @@ public class VrCameraManager: MonoBehaviour
 
         IgnoredCameras.Add(rootCamera);
         IgnoredCameras.Add(trackedCamera);
+
+        _cachedRootCamera = rootCamera;
+        _cachedTrackedCamera = trackedCamera;
+        _cachedLookupRoot = rootCamera.gameObject;
+        _cachedLookupTracked = trackedCamera;
 
         DetailRendererVrCameraFix.BindToTrackedCamera(trackedCamera);
     }

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Reflection;
 using HarmonyLib;
 using NOVR.VrUi.SpecialBehavior;
+using Rewired.UI.ControlMapper;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.UIElements;
@@ -14,45 +15,32 @@ namespace NOVR.VrUi;
 public class UIBehaviorPatcher : NOVRBehaviour
 {
 
-    private static Dictionary<Type, Type> _patchMap = BuildPatchMap();
-
-    private static Dictionary<Type, Type> BuildPatchMap()
+    private static Dictionary<Type, Type> _patchMap = new()
     {
-        var map = new Dictionary<Type, Type>
-        {
-            { typeof(GameplayUI), typeof(NOVRGameplayUIBehaviour) },
-            { typeof(MessageUI), typeof(NOVRGameplayUIBehaviour) },
-            { typeof(StatusDisplay), typeof(NOVRStatusDisplayBehavior) }
-        };
+        { typeof(FlightHud), typeof(NOVRFlightHudBehavior) },
+        { typeof(GameplayUI), typeof(NOVRGameplayUIBehaviour) },
+        { typeof(MessageUI), typeof(NOVRGameplayUIBehaviour) },
+        { typeof(StatusDisplay), typeof(NOVRStatusDisplayBehavior) },
+        { typeof(DynamicMap), typeof(NOVRDynamicMapBehavior) },
+        { typeof(ControlMapper), typeof(NOVRControlMapperBehaviour) },
+    };
 
-        //: The flight HUD is the single entry the Vanilla Flight HUD diagnostic
-        //: withholds. NOVRFlightHudBehavior is the root of all of it: it is what
-        //: converts the canvas to world space, and it attaches the HUD/HMD centre
-        //: behaviours, the pitch compass and the target designator on the way.
-        //: Leaving it off is what makes the HUD the game's own.
-        if (VanillaFlightHud.ModdedHudActive)
-        {
-            map[typeof(FlightHud)] = typeof(NOVRFlightHudBehavior);
-        }
-
-        return map;
-    }
-
-    private static Dictionary<string, Type> _sceneLoadPatchMap = new() // We patch gameobjects by name the first time a scene is loaded (yes we iterate the tree recursively)
+    private static Dictionary<string, List<Type>> _sceneLoadPatchMap = new() // We patch gameobjects by name the first time a scene is loaded (yes we iterate the tree recursively)
     {
-        { "MainCanvas", typeof(NOVRMainMenuBehavior) },
-        { "MenuCanvas", typeof(NOVRGameplayUIBehaviour) },
-        { "MaximizedMapCanvas", typeof(NOVRGameplayUIBehaviour) },
-        { "BlackoutCanvas", typeof(NOVRBlackoutCanvasBehavior)}, //Template.ForCanvas("BlackoutCanvas", UiTranslationSpace.ScreenSpace, GameUiRegion.Absolute),
-        { "SceneEssentials", typeof(PositionZeroBehavior)},
-        { "Canvas", typeof(PositionZeroBehavior)},
+        { "MainCanvas", new() { typeof(NOVRMainMenuBehavior) } },
+        { "MenuCanvas", new() { typeof(NOVRGameplayUIBehaviour) } },
+        { "MaximizedMapCanvas", new() { typeof(NOVRGameplayUIBehaviour) } },
+        { "BlackoutCanvas", new() { typeof(NOVRBlackoutCanvasBehavior) } }, //Template.ForCanvas("BlackoutCanvas", UiTranslationSpace.ScreenSpace, GameUiRegion.Absolute),
+        { "SceneEssentials", new() { typeof(PositionZeroBehavior) } },
+        { "Canvas", new() { typeof(PositionZeroBehavior) } },
     };
 
 
     private static Dictionary<Component, Type> _toPatch_component = new();
-    private static Dictionary<string, Type> _toPatch_name = new();
+    private static Dictionary<string, List<Type>> _toPatch_name = new();
     private static List<GameObject> _toReactivate = new();
-    
+    private static readonly List<KeyValuePair<Component, Type>> _deferredComponentPatches = new();
+
 
     static UIBehaviorPatcher()
     {
@@ -62,20 +50,20 @@ public class UIBehaviorPatcher : NOVRBehaviour
     private static void SceneLoaded(Scene arg0, LoadSceneMode arg1)
     {
         Debug.Log("UIBehaviorPatcher: Scene loaded");
-        foreach (var kvp in _sceneLoadPatchMap) _toPatch_name[kvp.Key] = kvp.Value;
+        foreach (var kvp in _sceneLoadPatchMap) _toPatch_name[kvp.Key] = new List<Type>(kvp.Value);
     }
 
 
     public static void DoPatching()
     {
         var harmony = new Harmony("novr.vrui.behavioradder");
-        
+
         var postfixMethod = typeof(UIBehaviorPatcher).GetMethod(nameof(UniversalPostfix), BindingFlags.Static | BindingFlags.NonPublic);
 
         foreach (var entry in _patchMap)
         {
             Type targetType = entry.Key;
-            
+
             ConstructorInfo ctor = targetType.GetConstructor(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, Type.EmptyTypes, null);
 
             if (ctor != null)
@@ -84,7 +72,7 @@ public class UIBehaviorPatcher : NOVRBehaviour
             }
         }
     }
-    
+
     static void UniversalPostfix(object __instance)
     {
         if (__instance is Component comp)
@@ -103,50 +91,83 @@ public class UIBehaviorPatcher : NOVRBehaviour
 
     private void Start()
     {
-        foreach (var kvp in _sceneLoadPatchMap) _toPatch_name[kvp.Key] = kvp.Value;
+        foreach (var kvp in _sceneLoadPatchMap) _toPatch_name[kvp.Key] = new List<Type>(kvp.Value);
     }
-    
+
     private void FixedUpdate()
     {
         if (_toReactivate.Count > 0)
         {
-            foreach (var go in _toReactivate.Where(go => go != null))
+            for (var i = 0; i < _toReactivate.Count; i++)
             {
+                var go = _toReactivate[i];
+                if (go == null) continue;
                 Debug.Log($"UIBehaviorPatcher: Reactivating {go.name}");
                 go.SetActive(true);
             }
-            
+
             _toReactivate.Clear();
         }
-        
-        foreach (var kvp in _toPatch_component)
+
+        if (_toPatch_component.Count > 0)
         {
-            Debug.Log($"UIBehaviorPatcher: Adding {kvp.Value.Name} to {kvp.Key.name} (component patch)");
-            if (kvp.Key.name == "" || kvp.Key.name == null)
+            _deferredComponentPatches.Clear();
+            foreach (var kvp in _toPatch_component)
             {
-                Debug.LogWarning($"Component not loaded fully?");
-                return;
+                Debug.Log($"UIBehaviorPatcher: Adding {kvp.Value.Name} to {kvp.Key.name} (component patch)");
+                if (kvp.Key.name == "" || kvp.Key.name == null)
+                {
+                    Debug.LogWarning($"Component not loaded fully?");
+                    return;
+                }
+                var comp = kvp.Key;
+                var toAdd = kvp.Value;
+                if (comp is ControlMapper controlMapper)
+                {
+                    var canvas = FindChildByName(controlMapper.transform, "Canvas");
+                    if (canvas == null)
+                    {
+                        Debug.LogWarning("UIBehaviorPatcher: ControlMapper Canvas child is not ready; deferring patch.");
+                        _deferredComponentPatches.Add(kvp);
+                        continue;
+                    }
+
+                    if (!canvas.gameObject.TryGetComponent(toAdd, out Component _))
+                        AddAndBounceIfActive(canvas.gameObject, toAdd);
+                    continue;
+                }
+
+                if (!comp.gameObject.TryGetComponent(toAdd, out Component _))
+                {
+                    AddAndBounceIfActive(comp.gameObject, toAdd);
+                }
             }
-            var comp = kvp.Key;
-            var toAdd = kvp.Value;
-            if (!comp.gameObject.TryGetComponent(toAdd, out Component _))
+            _toPatch_component.Clear();
+            for (var i = 0; i < _deferredComponentPatches.Count; i++)
             {
-                AddAndBounceIfActive(comp.gameObject, toAdd);
+                var kvp = _deferredComponentPatches[i];
+                _toPatch_component[kvp.Key] = kvp.Value;
             }
         }
-        _toPatch_component.Clear();
 
 
         if (_toPatch_name.Count > 0)
         {
             foreach (var go in Resources.FindObjectsOfTypeAll(typeof(GameObject)) as GameObject[])
             {
-                
+                if (go == null || !go.scene.IsValid() || go.hideFlags != HideFlags.None)
+                    continue;
+
                 var name = go.name;
-                if (_toPatch_name.TryGetValue(name, out var toAdd))
+                if (_toPatch_name.TryGetValue(name, out var toAddList))
                 {
-                    Debug.Log($"UIBehaviorPatcher: Adding {toAdd.Name} to {name} (name patch)");
-                    if (!go.TryGetComponent(toAdd, out Component _)) AddAndBounceIfActive(go, toAdd);
+                    foreach (var toAdd in toAddList)
+                    {
+                        if (toAdd == typeof(PositionZeroBehavior) && go.GetComponentInParent<ControlMapper>(true) != null)
+                            continue;
+                        Debug.Log($"UIBehaviorPatcher: Adding {toAdd.Name} to {name} (name patch)");
+                        if (!go.TryGetComponent(toAdd, out Component _)) AddAndBounceIfActive(go, toAdd);
+                    }
                 }
             }
             _toPatch_name.Clear();
@@ -163,5 +184,21 @@ public class UIBehaviorPatcher : NOVRBehaviour
         Debug.Log($"UIBehaviorPatcher: Deactivating {go.name} for one frame to force lifecycle callbacks");
         go.SetActive(false);
         _toReactivate.Add(go);
+    }
+
+    private static Transform? FindChildByName(Transform root, string childName)
+    {
+        for (var i = 0; i < root.childCount; i++)
+        {
+            var child = root.GetChild(i);
+            if (child.name == childName)
+                return child;
+
+            var nestedChild = FindChildByName(child, childName);
+            if (nestedChild != null)
+                return nestedChild;
+        }
+
+        return null;
     }
 }

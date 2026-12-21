@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace NOVR.VrUi.SpecialBehavior;
@@ -11,9 +10,22 @@ public class UIRenderedCanvasBehavior : MonoBehaviour
 
     public virtual void Awake() => Initialize();
 
-    public virtual void OnEnable() => Initialize();
+    public virtual void OnEnable()
+    {
+        Initialize();
+        var canvas = gameObject.GetComponent<Canvas>();
+        if (canvas != null)
+            VrCanvasHitTester.Register(canvas);
+    }
 
-    private void Initialize()
+    public virtual void OnDisable()
+    {
+        var canvas = gameObject.GetComponent<Canvas>();
+        if (canvas != null)
+            VrCanvasHitTester.Unregister(canvas);
+    }
+
+    protected void Initialize()
     {
         if (!ShouldInitializeCanvas) return;
         if (_initialized) return;
@@ -21,6 +33,13 @@ public class UIRenderedCanvasBehavior : MonoBehaviour
         
         
         ApplyVrUiLayerRecursive(transform);
+
+        // Must happen as part of the world-space conversion: stencil masking stops working
+        // once this canvas leaves the screen-space path.
+        var replaced = MaskHelper.ReplaceStencilMasksWithRectMasks(transform);
+        if (replaced > 0)
+            Debug.Log($"{GetType().Name}: Replaced {replaced} stencil Mask(s) with RectMask2D on {gameObject.name}.");
+
         transform.localPosition = transform.localPosition with { z = 0 };
         var canvas = gameObject.GetComponent<Canvas>();
         if (canvas == null) return;
@@ -30,15 +49,21 @@ public class UIRenderedCanvasBehavior : MonoBehaviour
         Debug.Log($"{GetType().Name}: Set canvas render mode of {canvas.gameObject.name}. Is currently:  {canvas.renderMode}");
         canvas.worldCamera = APIBus.CockpitHudCamera;
         Debug.Log($"{GetType().Name}: Set canvas world camera of {canvas.gameObject.name}. Is currently:  {canvas.worldCamera}");
-        canvas.planeDistance = 1f;
 
-        // A world-space canvas has no screen edge, so UI the game parked
-        // outside the canvas rect stops being invisible and starts being
-        // scenery. See OffscreenGraphicCuller.
-        if (gameObject.GetComponent<OffscreenGraphicCuller>() == null)
-        {
-            gameObject.AddComponent<OffscreenGraphicCuller>();
-        }
+        VrCanvasHitTester.Register(canvas);
+    }
+
+    // Re-applies the VR UI layer and RectMask2D conversion whenever dynamic children are added
+    // after initial canvas setup (e.g. popup items, ControlMapper rows/popups).
+    protected bool AdoptDynamicChildren(ref int adoptedHierarchyCount)
+    {
+        var hierarchyCount = transform.hierarchyCount;
+        if (hierarchyCount == adoptedHierarchyCount) return false;
+        adoptedHierarchyCount = hierarchyCount;
+
+        ApplyVrUiLayerRecursive(transform);
+        MaskHelper.ReplaceStencilMasksWithRectMasks(transform);
+        return true;
     }
     
     

@@ -12,7 +12,6 @@ namespace NOVR;
 /// over lists none of them disagree about. ConfigSections finds this class by
 /// its attribute, so the feature is self-contained.
 /// </summary>
-[ConfigSection(Order = 40)]
 public static class ColorGradeConfig
 {
     public static ConfigEntry<float> Contrast;

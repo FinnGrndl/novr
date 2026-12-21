@@ -48,6 +48,7 @@ public class NativeMultiplayerPanel : MonoBehaviour
     private readonly List<Text> _hostMissionButtonTexts = new();
 
     private NativeGameActionAdapter? _actions;
+    private Action? _missionLaunchStarted;
     private RectTransform? _container;
     private RectTransform? _browserListPanel;
     private RectTransform? _detailsPanel;
@@ -102,9 +103,10 @@ public class NativeMultiplayerPanel : MonoBehaviour
     private float _nextSourceRefreshTime;
     private bool _wasVisible;
 
-    public void Initialize(NativeGameActionAdapter actions, RectTransform root)
+    public void Initialize(NativeGameActionAdapter actions, RectTransform root, Action missionLaunchStarted)
     {
         _actions = actions;
+        _missionLaunchStarted = missionLaunchStarted;
         _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
         BuildLayout(root);
     }
@@ -709,12 +711,13 @@ public class NativeMultiplayerPanel : MonoBehaviour
         try
         {
             MissionGroup.Init();
-            var entries = MissionQuickLoadHelper.QuickLoadMany(MissionGroup.All.GetMissions());
-            foreach (var entry in entries)
+            foreach (var missionKey in MissionGroup.All.GetMissions())
             {
-                if (!HasTag(entry.mission, MissionTag.Multiplayer)) continue;
+                if (!MissionSaveLoad.QuickLoadOne(missionKey, out var mission, out _)) continue;
+                MissionTag.AddAutoTags(mission);
+                if (!HasTag(mission, MissionTag.Multiplayer)) continue;
 
-                _hostMissions.Add(new HostMissionEntry(entry.key, entry.mission));
+                _hostMissions.Add(new HostMissionEntry(missionKey, mission));
             }
         }
         catch (Exception exception)
@@ -960,6 +963,7 @@ public class NativeMultiplayerPanel : MonoBehaviour
                 MaxConnections = maxPlayers - 1,
                 Password = hasPassword ? password : null
             };
+            _missionLaunchStarted?.Invoke();
             await NetworkManagerNuclearOption.i.StartHostAsync(options);
         }
         catch (Exception exception)
@@ -988,7 +992,6 @@ public class NativeMultiplayerPanel : MonoBehaviour
         var mapLoaders = Resources.FindObjectsOfTypeAll<MapLoader>();
         for (var index = 0; index < mapLoaders.Length; index++)
         {
-            // 0.35 removed MapLoader.TryGetMapName; TryResolveKey returns the map details instead.
             if (mapLoaders[index] != null && mapLoaders[index].TryResolveKey(mapKey, out var details) && details != null)
             {
                 mapName = details.MapName;
@@ -1021,6 +1024,7 @@ public class NativeMultiplayerPanel : MonoBehaviour
 
         if (_actions?.TryJoinLobby(lobby.Lobby, null, promptIfPasswordNeeded: false) == true)
         {
+            _missionLaunchStarted?.Invoke();
             SetStatus($"Joining {lobby.LobbyName}.");
         }
         else
@@ -1093,6 +1097,7 @@ public class NativeMultiplayerPanel : MonoBehaviour
         HidePasswordPanel();
         if (_actions?.TryJoinLobby(lobby.Lobby, password, promptIfPasswordNeeded: false) == true)
         {
+            _missionLaunchStarted?.Invoke();
             SetStatus($"Joining {lobby.LobbyName}.");
         }
         else
