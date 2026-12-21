@@ -18,11 +18,14 @@ internal static class VrHudProjectionHelper
         if (mainCamera == null || cockpitHudCamera == null)
             return false;
 
-        var mainCameraLocal = mainCamera.transform.InverseTransformPoint(worldPosition);
+        // Measured from where the world is actually rendered from (the XR eye-centre pose of the
+        // main camera), not from its transform: any offset between the two shows up as parallax
+        // that grows the closer the target is, which put HUD markers of nearby units beside them.
+        var mainCameraLocal = RenderedPose.InverseTransformPoint(mainCamera, worldPosition);
         if (mainCameraLocal.z <= 0.0f)
             return false;
 
-        hudPosition = cockpitHudCamera.transform.TransformPoint(mainCameraLocal).normalized * HudDistance;
+        hudPosition = RenderedPose.TransformDirection(cockpitHudCamera, mainCameraLocal).normalized * HudDistance;
         return true;
     }
 
@@ -34,11 +37,11 @@ internal static class VrHudProjectionHelper
         if (mainCamera == null || cockpitHudCamera == null)
             return false;
 
-        var mainCameraLocal = mainCamera.transform.InverseTransformPoint(worldPosition);
+        var mainCameraLocal = RenderedPose.InverseTransformPoint(mainCamera, worldPosition);
         if (mainCameraLocal.sqrMagnitude <= Mathf.Epsilon)
             return false;
 
-        hudPosition = cockpitHudCamera.transform.TransformPoint(mainCameraLocal).normalized * HudDistance;
+        hudPosition = RenderedPose.TransformDirection(cockpitHudCamera, mainCameraLocal).normalized * HudDistance;
         return true;
     }
 
@@ -51,14 +54,15 @@ internal static class VrHudProjectionHelper
         if (mainCamera == null || cockpitHudCamera == null)
             return false;
 
-        var directionToTarget = worldPosition - mainCamera.transform.position;
+        RenderedPose.Get(mainCamera, out var mainEyePosition, out _);
+        var directionToTarget = worldPosition - mainEyePosition;
         if (directionToTarget.sqrMagnitude <= Mathf.Epsilon)
         {
             hudPosition = cockpitHudCamera.transform.forward * HudDistance;
             return false;
         }
 
-        var mainCameraLocalDirection = mainCamera.transform.InverseTransformDirection(directionToTarget.normalized);
+        var mainCameraLocalDirection = RenderedPose.InverseTransformDirection(mainCamera, directionToTarget.normalized);
         var targetYawDegrees = Mathf.Atan2(mainCameraLocalDirection.x, mainCameraLocalDirection.z) * Mathf.Rad2Deg;
         var targetPitchDegrees = Mathf.Atan2(
             mainCameraLocalDirection.y,
@@ -78,7 +82,7 @@ internal static class VrHudProjectionHelper
         }
 
         var pinnedLocalDirection = DirectionFromYawPitch(pinnedYawDegrees, pinnedPitchDegrees);
-        hudPosition = cockpitHudCamera.transform.TransformDirection(pinnedLocalDirection).normalized * HudDistance;
+        hudPosition = RenderedPose.TransformDirection(cockpitHudCamera, pinnedLocalDirection).normalized * HudDistance;
         arrowAngle = Mathf.Atan2(targetPitchDegrees, targetYawDegrees);
         return screenEdge;
     }
