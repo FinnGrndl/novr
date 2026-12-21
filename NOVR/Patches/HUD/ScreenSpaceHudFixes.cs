@@ -116,6 +116,64 @@ internal static class ScreenSpaceHudFixes
     // ------------------------------------------------------------------ target selection
 
     /// <summary>
+    /// CombatHUD.AssessUnitPriority ranks the candidates inside the designator circle by
+    /// threat/opportunity divided by range * (designator to marker)^2, with the marker given as a
+    /// 2D screen point at z = 0. In VR the designator is a HUD-space point about 1000 units deep,
+    /// so that distance is ~1000 for every candidate and the ranking collapses to range and threat:
+    /// the game picked the nearest or most threatening unit in the circle instead of the one under
+    /// the diamond. In VR the unit whose marker is closest to the diamond wins.
+    /// </summary>
+    [HarmonyPatch(typeof(CombatHUD), "AssessUnitPriority")]
+    private static class AssessUnitPriorityPatch
+    {
+        private static bool Prefix(Unit unit, Vector3 designatorPos, Vector2 screenPos, ref float __result)
+        {
+            if (!XRSettings.enabled || unit == null) return true;
+
+            var d = VrHudProjectionHelper.HudDistance;
+            var z = Mathf.Sqrt(Mathf.Max(0f, d * d - screenPos.x * screenPos.x - screenPos.y * screenPos.y));
+            var marker = new Vector3(screenPos.x, screenPos.y, z);
+            __result = 1f / (1f + (designatorPos - marker).sqrMagnitude);
+            return false;
+        }
+    }
+
+    /// <summary>Logs what the designator sees on every target select, for tuning in the headset.</summary>
+    [HarmonyPatch(typeof(CombatHUD), "TargetSelect")]
+    private static class TargetSelectDiagnostics
+    {
+        private static void Prefix(CombatHUD __instance)
+        {
+            if (!XRSettings.enabled || __instance.targetDesignator == null) return;
+
+            var desig = __instance.targetDesignator.transform.position;
+            var report = new System.Text.StringBuilder(
+                $"[NOVR] TargetSelect: designator {desig} ({Vector3.Angle(desig, Vector3.forward):F1} deg off HUD forward).");
+            var markers = Traverse.Create(__instance).Field<List<HUDUnitMarker>>("markers").Value;
+            if (markers != null)
+            {
+                foreach (var m in markers)
+                {
+                    if (m == null || m.image == null || !m.image.enabled || m.unit == null) continue;
+                    var p = m.image.transform.position;
+                    var angle = Vector3.Angle(p, desig);
+                    if (angle > 25f) continue;
+                    report.Append($" | {m.unit.unitName}: {angle:F1} deg, dist {Vector3.Distance(p, desig):F0}");
+                }
+            }
+
+            Debug.Log(report.ToString());
+        }
+
+        private static void Postfix(CombatHUD __instance)
+        {
+            if (!XRSettings.enabled) return;
+            var list = __instance.TargetList;
+            Debug.Log($"[NOVR] TargetSelect result: {(list != null && list.Count > 0 && list[0] != null ? list[0].unitName : "none")}");
+        }
+    }
+
+    /// <summary>
     /// CombatHUD.TargetSelect compares the target designator, which in VR is a HUD-space
     /// position, against candidate units. The HUD-marker path already compares HUD positions,
     /// but the fallback over the tracking database projects units with the main camera's
