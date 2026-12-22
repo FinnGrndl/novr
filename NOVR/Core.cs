@@ -38,6 +38,7 @@ public class Core : MonoBehaviour
         DontDestroyOnLoad(gameObject);
         gameObject.AddComponent<VrCameraManager>();
         gameObject.AddComponent<APIBus>();
+        gameObject.AddComponent<SessionDiagnostics>();
 if (NOVRPlugin.LogSource != null)
             NOVRPlugin.LogSource.LogMessage($"[Core Awake] New Core instance created. name={name}");
         EnsureNativeMenuEnvironmentAssetCache();

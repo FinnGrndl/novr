@@ -212,6 +212,7 @@ internal static class ThreatItemPatch
             _slotFrame = Time.frameCount;
             _nextSlot = 0;
             ThreatSlots.Clear();
+            PruneDestroyedEntries();
         }
         
         if (!ThreatSlots.TryGetValue(threatItem, out var slot))
@@ -234,6 +235,32 @@ internal static class ThreatItemPatch
         return currentOffset;
     }
     
+    // Threat items and their notch boxes are destroyed when a threat ends. Without pruning, each
+    // missile of a long multiplayer session would keep an entry (and its dead Unity object) alive.
+    private static readonly List<ThreatItem> StaleThreatItems = new();
+    private static readonly List<Image> StaleNotchBoxes = new();
+    private static float _nextPruneTime;
+
+    internal static int CachedEntryCount => SmoothedGapOffsets.Count + LineImageCache.Count;
+
+    private static void PruneDestroyedEntries()
+    {
+        if (Time.unscaledTime < _nextPruneTime) return;
+        _nextPruneTime = Time.unscaledTime + 10f;
+
+        StaleThreatItems.Clear();
+        foreach (var item in SmoothedGapOffsets.Keys)
+            if (item == null) StaleThreatItems.Add(item!);
+        for (var i = 0; i < StaleThreatItems.Count; i++)
+            SmoothedGapOffsets.Remove(StaleThreatItems[i]);
+
+        StaleNotchBoxes.Clear();
+        foreach (var box in LineImageCache.Keys)
+            if (box == null) StaleNotchBoxes.Add(box!);
+        for (var i = 0; i < StaleNotchBoxes.Count; i++)
+            LineImageCache.Remove(StaleNotchBoxes[i]);
+    }
+
     private static void ConfigureNotchIndicatorLines(Image notchIndicatorBox, Color color, float gapOffset)
     {
         notchIndicatorBox.color = Color.clear;
