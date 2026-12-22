@@ -23,6 +23,7 @@ namespace NOVR;
     "deltawing.novr",
     "NOVR",
     "0.5.2")]
+[BepInDependency("experimental.assassin1076.extrainputframework", BepInDependency.DependencyFlags.SoftDependency)]
 public class NOVRPlugin : BaseUnityPlugin
 {
     public static ManualLogSource LogSource => _instance?.Logger;
@@ -40,6 +41,7 @@ public class NOVRPlugin : BaseUnityPlugin
         WarnIfLegacyUuvrFoldersExist();
         
         new ModConfiguration(Config);
+        Patches.HUD.Map.AirbaseOverlay.RegisterGameAction();
         var harm = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly());
         PatchLoader.Apply(harm);
         Core.Create();

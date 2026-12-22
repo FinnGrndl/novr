@@ -45,6 +45,7 @@ public class ModConfiguration
         Config = config;
         ColorGradeConfig.Bind(config);
         VrUi.SpecialBehavior.PitchLadderConfig.Bind(config);
+        Patches.HUD.Map.AirbaseOverlay.Bind(config);
         TargetDesignatorOvershoot = config.Bind(
             "General",
             "Target Designator Overshoot",
