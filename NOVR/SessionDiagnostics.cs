@@ -130,6 +130,52 @@ public sealed class SessionDiagnostics : MonoBehaviour
             $"gameObjects={gameObjects} rt={renderTextures} mats={materials} meshes={meshes} | " +
             $"novr: ignoredCams={VrCameraManager.IgnoredCameras.Count} hitCanvases={VrCanvasHitTester.GetRegisteredCanvasCount()} " +
             $"threatCache={ThreatItemPatch.CachedEntryCount}");
+
+        ReportEffects();
+    }
+
+    // Breaks the particle systems down by the effect they belong to, to show which effect piles up.
+    private static void ReportEffects()
+    {
+        var pooled = FindObjectsByType<ParticleEffectManager.PooledEffectReturner>(
+            FindObjectsInactive.Include, FindObjectsSortMode.None);
+        var pooledActive = 0;
+        foreach (var p in pooled)
+            if (p != null && p.gameObject.activeInHierarchy) pooledActive++;
+
+        var damage = FindObjectsByType<DamageParticles>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+        var damageDetached = 0;
+        foreach (var d in damage)
+            if (d != null && d.transform.parent == Datum.origin) damageDetached++;
+
+        var systems = FindObjectsByType<ParticleSystem>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+        var byEffect = new Dictionary<string, int[]>();
+        int playing = 0, alive = 0, paused = 0, visible = 0;
+        foreach (var ps in systems)
+        {
+            if (ps == null) continue;
+            var root = ps.transform;
+            while (root.parent != null && root.parent != Datum.origin && root.parent.parent != null)
+                root = root.parent;
+            var key = root.name;
+            if (!byEffect.TryGetValue(key, out var c)) byEffect[key] = c = new int[3];
+            c[0]++;
+            if (ps.IsAlive(false)) { alive++; c[1]++; }
+            if (ps.isPlaying) playing++;
+            if (ps.isPaused) paused++;
+            if (ps.TryGetComponent<ParticleSystemRenderer>(out var r) && r.isVisible) { visible++; c[2]++; }
+        }
+
+        var top = new List<KeyValuePair<string, int[]>>(byEffect);
+        top.Sort((a, b) => b.Value[0].CompareTo(a.Value[0]));
+        var sb = new System.Text.StringBuilder();
+        for (var i = 0; i < top.Count && i < 12; i++)
+            sb.Append($" {top[i].Key}={top[i].Value[0]}/alive {top[i].Value[1]}/vis {top[i].Value[2]};");
+
+        Debug.Log(
+            $"[NOVR.Diag] effects: pooled={pooled.Length} (active {pooledActive}) damageParticles={damage.Length} " +
+            $"(detached {damageDetached}) activeSystems={systems.Length} playing={playing} alive={alive} " +
+            $"paused={paused} visible={visible} | top:{sb}");
     }
 
     private static float GetHmdRefreshRate()
