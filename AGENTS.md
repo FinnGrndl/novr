@@ -56,6 +56,7 @@ Multi-project solution (`NuclearOptionVirtualRealityMod.sln`) with 9 subprojects
 | **NOVR.Installer.Sfx** | net9.0 | Windows self-extracting stub for the installer |
 | **NOVR.Build** | net9.0 | Build orchestration project (no source code) — defines MSBuild props/targets, references all projects, creates release ZIP |
 | **Uuvr.XInput** | C++ (v143) | XInput 1.3 proxy DLL — hooks XInput for VR controller input |
+| **NOVR.MapOverhaul** | netstandard2.1 | Vendored NO Map Overhaul (MIT) adapted for VR — runways, map tools, airbase names, sharing. References NOVR.dll for the VR cursor/HUD. Output: `BepInEx/plugins/NOVR/NOVR.MapOverhaul.dll` + shader bundle |
 | **NOVR.SteamVR** | net48 | SteamVR integration (stub — `.csproj` exists, no source files yet) |
 
 ### Dependency graph

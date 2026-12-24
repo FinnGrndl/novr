@@ -30,70 +30,13 @@ internal static class AirbaseOverlay
 
     /// <summary>Name of the game input action (bindable in the game's own controls settings).</summary>
     public const string ActionName = "Show All Airbases";
-    private const string InputFrameworkGuid = "experimental.assassin1076.extrainputframework";
-
     /// <summary>
-    /// Registers <see cref="ActionName"/> as a real game (Rewired) action through the Extra Input
-    /// Framework mod, so it shows up in the game's control settings and can be bound to any key,
-    /// joystick or HOTAS button there. Without that mod only the keyboard shortcut works.
+    /// Registers <see cref="ActionName"/> as a game control, bindable in the game's controls settings to any key,
+    /// joystick or HOTAS button (needs the Extra Input Framework mod).
     /// </summary>
-    public static void RegisterGameAction()
-    {
-        if (!BepInEx.Bootstrap.Chainloader.PluginInfos.ContainsKey(InputFrameworkGuid))
-        {
-            Debug.Log("[NOVR] Extra Input Framework not installed: Show All Airbases only on its keyboard shortcut.");
-            return;
-        }
+    public static void RegisterGameAction() => GameInputActions.Register(ActionName);
 
-        try
-        {
-            System.Type? manager = null;
-            foreach (var assembly in System.AppDomain.CurrentDomain.GetAssemblies())
-            {
-                manager = assembly.GetType("InputFramework.ExtraInputManager", false);
-                if (manager != null) break;
-            }
-
-            if (manager == null) throw new System.TypeLoadException("InputFramework.ExtraInputManager");
-
-            manager.GetMethod("LoadPendingActions", BindingFlags.Static | BindingFlags.Public, null, System.Type.EmptyTypes, null)
-                ?.Invoke(null, null);
-            var register = manager.GetMethod("RegisterAction", BindingFlags.Static | BindingFlags.Public, null,
-                               new[] { typeof(string), typeof(Rewired.InputActionType), typeof(string) }, null)
-                           ?? throw new System.MissingMethodException(manager.FullName, "RegisterAction");
-            register.Invoke(null, new object[] { ActionName, Rewired.InputActionType.Button, "Gameplay" });
-            _registered = true;
-            Debug.Log($"[NOVR] Registered game input action \"{ActionName}\" (bind it in the game's controls settings).");
-        }
-        catch (System.Exception e)
-        {
-            Debug.LogWarning($"[NOVR] Could not register the \"{ActionName}\" game input action: {e}");
-        }
-    }
-
-    private static bool _registered;
-    private static bool? _actionExists;
-
-    private static bool GameActionPressed()
-    {
-        try
-        {
-            if (!_registered) return false;
-            if (_actionExists == null)
-            {
-                if (!Rewired.ReInput.isReady) return false;
-                _actionExists = Rewired.ReInput.mapping.GetAction(ActionName) != null;
-                if (_actionExists == false)
-                    Debug.LogWarning($"[NOVR] \"{ActionName}\" is not known to the game's input system yet; restart the game once so it can be bound.");
-            }
-
-            return _actionExists == true && GameManager.playerInput != null && GameManager.playerInput.GetButtonDown(ActionName);
-        }
-        catch
-        {
-            return false; // action not registered (yet)
-        }
-    }
+    private static bool GameActionPressed() => GameInputActions.Pressed(ActionName);
 
     public static void Bind(ConfigFile config)
     {

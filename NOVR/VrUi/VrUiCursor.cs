@@ -180,6 +180,12 @@ public class VrUiCursor: NOVRBehaviour
 
     public bool IsControllerModeActive => _controllerModeActive;
 
+    /// <summary>The VR controller's trigger is held while the laser drives the cursor (controller mode).</summary>
+    public bool IsControllerTriggerHeld => _controllerModeActive && _triggerIsPressed;
+
+    /// <summary>The cursor is off every VR canvas (or hidden).</summary>
+    public bool IsOffscreen => _isOffscreen;
+
     public RuntimeInputMode RuntimeMode => _runtimeMode;
 
     public void SetRuntimeMode(RuntimeInputMode mode)

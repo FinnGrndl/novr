@@ -20,6 +20,7 @@
   <ItemGroup>
     <ProjectReference Include="../NOVR/NOVR.csproj" ReferenceOutputAssembly="false" />
     <ProjectReference Include="../NOVR.Patcher/NOVR.Patcher.csproj" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="../NOVR.MapOverhaul/NOVR.MapOverhaul.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <Target Name="CreateReleaseZip" AfterTargets="Build" Condition="'$(Configuration)' == 'Release'">

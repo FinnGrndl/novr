@@ -42,6 +42,7 @@ public class NOVRPlugin : BaseUnityPlugin
         
         new ModConfiguration(Config);
         Patches.HUD.Map.AirbaseOverlay.RegisterGameAction();
+        MissileIndicators.MissileIndicators.RegisterGameActions();
         var harm = Harmony.CreateAndPatchAll(Assembly.GetExecutingAssembly());
         PatchLoader.Apply(harm);
         Core.Create();

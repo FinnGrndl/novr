@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+    <!--
+      NO Map Overhaul (https://github.com/baanish/NO-Map-Overhaul, MIT, see LICENSE.txt), vendored into NOVR
+      and adapted for VR: the map tools take the VR laser as their pointer, and the labels in the 3D view
+      are placed on NOVR's stereo HUD. Built and shipped with NOVR into BepInEx/plugins/NOVR.
+    -->
+    <PropertyGroup>
+        <TargetFramework>netstandard2.1</TargetFramework>
+        <Nullable>enable</Nullable>
+        <Platforms>AnyCPU</Platforms>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+        <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+        <LangVersion>latest</LangVersion>
+        <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+        <AllowedReferenceRelatedFileExtensions>none</AllowedReferenceRelatedFileExtensions>
+        <DebugType>none</DebugType>
+        <OutputPath>$(BuildOutputDir)/plugins</OutputPath>
+        <GameDeployPath>$(NuclearOptionPluginDeployPath)</GameDeployPath>
+        <RootNamespace>NoMapOverhaul</RootNamespace>
+        <AssemblyName>NOVR.MapOverhaul</AssemblyName>
+        <SkipNuclearOptionReferences>true</SkipNuclearOptionReferences>
+        <NoWarn>$(NoWarn);MSB3277;CS1591</NoWarn>
+    </PropertyGroup>
+    <ItemGroup>
+        <Reference Include="BepInEx" HintPath="$(NuclearOptionBepInExCoreDir)/BepInEx.dll" Private="false" />
+        <Reference Include="0Harmony" HintPath="$(NuclearOptionBepInExCoreDir)/0Harmony.dll" Private="false" />
+        <Reference Include="Assembly-CSharp" HintPath="$(NuclearOptionManagedDir)/Assembly-CSharp.dll" Private="false" />
+        <Reference Include="Assembly-CSharp-firstpass" HintPath="$(NuclearOptionManagedDir)/Assembly-CSharp-firstpass.dll" Private="false" />
+        <Reference Include="Newtonsoft.Json" HintPath="$(NuclearOptionManagedDir)/Newtonsoft.Json.dll" Private="false" />
+        <Reference Include="Mirage" HintPath="$(NuclearOptionManagedDir)/Mirage.dll" Private="false" />
+        <Reference Include="Mirage.SteamworksSocket" HintPath="$(NuclearOptionManagedDir)/Mirage.SteamworksSocket.dll" Private="false" />
+        <Reference Include="Mirage.SocketLayer" HintPath="$(NuclearOptionManagedDir)/Mirage.SocketLayer.dll" Private="false" />
+        <Reference Include="com.rlabrecque.steamworks.net" HintPath="$(NuclearOptionManagedDir)/com.rlabrecque.steamworks.net.dll" Private="false" />
+        <Reference Include="Rewired_Core" HintPath="$(NuclearOptionManagedDir)/Rewired_Core.dll" Private="false" />
+        <Reference Include="Unity.TextMeshPro" HintPath="$(NuclearOptionManagedDir)/Unity.TextMeshPro.dll" Private="false" />
+        <Reference Include="UnityEngine" HintPath="$(NuclearOptionManagedDir)/UnityEngine.dll" Private="false" />
+        <Reference Include="UnityEngine.AssetBundleModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.AssetBundleModule.dll" Private="false" />
+        <Reference Include="UnityEngine.CoreModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+        <Reference Include="UnityEngine.IMGUIModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+        <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.InputLegacyModule.dll" Private="false" />
+        <Reference Include="UnityEngine.PhysicsModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.PhysicsModule.dll" Private="false" />
+        <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
+        <Reference Include="UnityEngine.UI" HintPath="$(NuclearOptionManagedDir)/UnityEngine.UI.dll" Private="false" />
+        <Reference Include="UnityEngine.XRModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.XRModule.dll" Private="false" />
+        <Reference Include="UnityEngine.VRModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.VRModule.dll" Private="false" />
+        <Reference Include="UnityEngine.UIModule" HintPath="$(NuclearOptionManagedDir)/UnityEngine.UIModule.dll" Private="false" />
+    </ItemGroup>
+    <ItemGroup>
+        <ProjectReference Include="..\NOVR\NOVR.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+        <Reference Include="NOVR" HintPath="$(BuildOutputDir)/plugins/NOVR.dll" Private="false" />
+    </ItemGroup>
+    <ItemGroup>
+        <None Include="nomapoverhaul-shaders.bundle" CopyToOutputDirectory="PreserveNewest" />
+    </ItemGroup>
+</Project>
